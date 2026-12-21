@@ -29,7 +29,6 @@ export function adminApi(key) {
   const h = { 'x-admin-api-key': key }
   return {
     list: (status, q) => apiRequest(`/admin/bookings?${new URLSearchParams({ ...(status ? { status } : {}), ...(q ? { q } : {}) })}`, { headers: h }),
-    review: (id, status, note) => apiRequest(`/admin/bookings/${id}/document`, json('PATCH', { status, note }, h)),
     cancel: (id, reason, refundPercent) => apiRequest(`/admin/bookings/${id}/cancel`, json('POST', { reason, ...(refundPercent !== undefined ? { refundPercent } : {}) }, h)),
     retryRefund: (id) => apiRequest(`/admin/bookings/${id}/retry-refund`, json('POST', {}, h)),
     async documentBlobUrl(id) {

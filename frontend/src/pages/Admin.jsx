@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { adminApi } from '../lib/api.js'
 
 const rs = (p) => `₹${(p / 100).toFixed(2)}`
-const TABS = [['pending_verification', 'To verify'], ['verified', 'Awaiting payment'], ['paid', 'Paid'], ['cancelled', 'Cancelled'], ['document_rejected', 'Rejected'], ['', 'All']]
+const TABS = [['payment_pending', 'Awaiting payment'], ['paid', 'Paid'], ['cancelled', 'Cancelled'], ['', 'All']]
 
 export default function Admin() {
   const [key, setKey] = useState(() => sessionStorage.getItem('sr_admin') || '')
   const [input, setInput] = useState('')
-  const [tab, setTab] = useState('pending_verification')
+  const [tab, setTab] = useState('payment_pending')
   const [q, setQ] = useState('')
   const [rows, setRows] = useState(null)
   const [err, setErr] = useState('')
@@ -26,8 +26,6 @@ export default function Admin() {
 
   const act = async (id, fn) => { setBusyId(id); setMsg(''); setErr(''); try { const r = await fn(); setMsg(r.message); await load() } catch (e) { setErr(e.message) } finally { setBusyId('') } }
   const view = async (id) => { try { window.open(await api.documentBlobUrl(id), '_blank', 'noopener') } catch (e) { setErr(e.message) } }
-  const approve = (r) => window.confirm(`Approve document for ${r.name}? A payment link will be emailed.`) && act(r.bookingId, () => api.review(r.bookingId, 'approved'))
-  const reject = (r) => { const note = window.prompt('Reason for rejection (shown to the customer):'); if (note) act(r.bookingId, () => api.review(r.bookingId, 'rejected', note)) }
   const cancel = (r) => { const reason = window.prompt('Cancellation reason (e.g. closed due to weather). Customer is emailed; paid tickets get a 100% refund:'); if (reason) act(r.bookingId, () => api.cancel(r.bookingId, reason)) }
 
   if (!key) return (
@@ -66,7 +64,6 @@ export default function Admin() {
                   </div>
                   <div className="admin-actions">
                     {r.document?.originalName && <button className="btn btn-line" onClick={() => view(r.bookingId)}>View ID</button>}
-                    {r.status === 'pending_verification' && <><button className="btn btn-dark" disabled={busyId === r.bookingId} onClick={() => approve(r)}>Approve</button><button className="btn btn-line" disabled={busyId === r.bookingId} onClick={() => reject(r)}>Reject</button></>}
                     {['paid', 'verified', 'payment_pending', 'pending_verification'].includes(r.status) && <button className="btn btn-line" disabled={busyId === r.bookingId} onClick={() => cancel(r)}>Cancel</button>}
                     {r.status === 'cancelled' && r.cancellation?.refundStatus === 'failed' && <button className="btn btn-dark" disabled={busyId === r.bookingId} onClick={() => act(r.bookingId, () => api.retryRefund(r.bookingId))}>Retry refund</button>}
                   </div>
@@ -75,7 +72,7 @@ export default function Admin() {
             })}
           </div>
         )}
-        <p style={{ fontSize: '.8rem', marginTop: 20 }}>Approval is a manual human check of the uploaded ID. Staff must still compare it with the original ID at the counter.</p>
+        <p style={{ fontSize: '.8rem', marginTop: 20 }}>Staff must compare the uploaded ID with the original at the counter.</p>
       </div>
     </section>
   )

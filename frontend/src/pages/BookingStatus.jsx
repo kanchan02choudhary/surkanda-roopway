@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Link, useParams, useSearchParams } from 'react-router-dom'
-import { FiCheckCircle, FiClock, FiAlertTriangle, FiDownload, FiXCircle, FiCreditCard, FiUpload } from 'react-icons/fi'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { FiCheckCircle, FiAlertTriangle, FiDownload, FiXCircle, FiCreditCard, FiUpload } from 'react-icons/fi'
 import { PageHero } from '../components/Common.jsx'
 import Receipt from '../components/Receipt.jsx'
 import { IMG } from '../data.js'
@@ -8,14 +8,16 @@ import { bookingApi, loadRazorpay } from '../lib/api.js'
 
 const rs = (p) => `₹${(p / 100).toFixed(2)}`
 const dmy = (iso) => iso?.split('-').reverse().join('-')
-const STEPS = ['Submitted', 'Document verification', 'Payment', 'E-ticket']
-const stepIndex = { pending_verification: 1, document_rejected: 1, verified: 2, payment_pending: 2, paid: 3 }
+const STEPS = ['Booking Submitted', 'Payment', 'E-ticket']
+const stepIndex = { payment_pending: 1, document_rejected: 1, paid: 2 }
+// Old bookings may still carry verification statuses; they are simply awaiting payment.
+const normalize = (x) => (['pending_verification', 'verified'].includes(x.status) ? { ...x, status: 'payment_pending' } : x)
 
 function Stepper({ status }) {
   const cur = stepIndex[status] ?? 0
   return (
     <ol className="stepper">
-      {STEPS.map((s, i) => <li key={s} className={i < cur || (status === 'paid' && i === 3) ? 'done' : i === cur ? 'now' : ''}><i>{i < cur || status === 'paid' ? '✓' : i + 1}</i><span>{s}</span></li>)}
+      {STEPS.map((s, i) => <li key={s} className={i < cur || (status === 'paid' && i === 2) ? 'done' : i === cur ? 'now' : ''}><i>{i < cur || status === 'paid' ? '✓' : i + 1}</i><span>{s}</span></li>)}
     </ol>
   )
 }
@@ -26,44 +28,66 @@ export default function BookingStatus() {
   const token = sp.get('t') || ''
   const [b, setB] = useState(null)
   const [err, setErr] = useState('')
-  const [msg, setMsg] = useState(sp.get('new') ? 'Booking request received. We have emailed you a private link to this page.' : '')
+  const [msg, setMsg] = useState(sp.get('new') ? 'Booking submitted. We are emailing you a private link to this page.' : '')
   const [busy, setBusy] = useState(false)
   const [reason, setReason] = useState('')
   const [newDoc, setNewDoc] = useState(null)
-  const timer = useRef()
+  const [phase, setPhase] = useState('') // opening | checkout | verifying | confirming
+  const [failed, setFailed] = useState(false)
+  const autoRan = useRef(false)
+  const location = useLocation()
+  const nav = useNavigate()
 
   const load = useCallback(async (silent) => {
-    try { setB(await bookingApi.get(bookingId, token)); if (!silent) setErr('') }
+    try { setB(normalize(await bookingApi.get(bookingId, token))); if (!silent) setErr('') }
     catch (e) { if (!silent) setErr(e.message) }
   }, [bookingId, token])
 
   useEffect(() => { load() }, [load])
+  // Only after a payment whose confirmation did not come through: re-check a few times.
   useEffect(() => {
-    clearInterval(timer.current)
-    if (b && ['pending_verification', 'payment_pending'].includes(b.status)) timer.current = setInterval(() => load(true), 20000)
-    return () => clearInterval(timer.current)
-  }, [b, load])
+    if (phase !== 'confirming') return
+    if (b?.status !== 'payment_pending') { setPhase(''); setErr(''); return }
+    let tries = 0
+    const t = setInterval(() => { load(true); if (++tries >= 12) setPhase('') }, 5000)
+    return () => clearInterval(t)
+  }, [phase, b?.status, load])
 
-  const pay = async () => {
-    setErr(''); setMsg(''); setBusy(true)
+  const pay = async (order) => {
+    setErr(''); setMsg(''); setFailed(false); setBusy(true); setPhase('opening')
+    const stop = () => { setBusy(false); setPhase('') }
     try {
       if (!(await loadRazorpay())) throw new Error('Unable to load Razorpay checkout. Please check your internet connection.')
-      const o = await bookingApi.pay(bookingId, token)
-      if (o.alreadyPaid) { await load(); setBusy(false); return }
+      const o = order?.orderId ? order : await bookingApi.pay(bookingId, token)
+      if (o.alreadyPaid) { await load(); stop(); return }
+      let done = false
       const rzp = new window.Razorpay({
         key: o.keyId, amount: o.amount, currency: o.currency, order_id: o.orderId, name: 'Surkanda Devi Ropeway',
         description: `Booking ${o.bookingId}`, prefill: { name: o.name, email: o.email, contact: o.phone }, theme: { color: '#0c3a3a' },
         handler: async (response) => {
-          try { const r = await bookingApi.verify(bookingId, token, response); setMsg(r.message); await load() }
-          catch (e) { setErr(`Payment was received by the gateway but confirmation needs a moment. Do not pay again — refresh this page in a minute, or contact the ticket desk with Booking ID ${bookingId}. (${e.message})`); load(true) }
-          finally { setBusy(false) }
+          done = true; setErr(''); setFailed(false); setPhase('verifying')
+          try { const r = await bookingApi.verify(bookingId, token, response); setMsg(r.message); await load(); stop() }
+          catch (e) {
+            setErr(`Your payment could not be confirmed yet. Do not pay again. We are re-checking; you can also refresh this page in a minute or contact the ticket desk with Booking ID ${bookingId}. (${e.message})`)
+            setBusy(false); setPhase('confirming'); load(true)
+          }
         },
-        modal: { ondismiss: () => setBusy(false) },
+        modal: { ondismiss: () => { if (!done) stop() } },
       })
-      rzp.on('payment.failed', (r) => { setErr(r.error?.description || 'Payment failed. You can try again.'); setBusy(false) })
+      rzp.on('payment.failed', (r) => { setFailed(true); setErr(r.error?.description || 'Payment failed. You can try again.') })
+      setPhase('checkout')
       rzp.open()
-    } catch (e) { setErr(e.message); setBusy(false) }
+    } catch (e) { setFailed(true); setErr(e.message); stop() }
   }
+
+  // Straight after booking submission, open checkout once (not again on refresh).
+  useEffect(() => {
+    const fresh = location.state?.payment || sp.get('new')
+    if (!fresh || autoRan.current || b?.status !== 'payment_pending') return
+    autoRan.current = true
+    nav(`/booking/${bookingId}?t=${token}`, { replace: true })
+    pay(location.state?.payment)
+  }, [b?.status])
 
   const cancel = async () => {
     const p = b.policy
@@ -99,20 +123,19 @@ export default function BookingStatus() {
           {msg && <div className="success" role="status">{msg}</div>}
           {err && <div className="note" role="alert" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}>{err}</div>}
 
-          {b.status === 'pending_verification' && <div className="note"><FiClock style={{ verticalAlign: '-2px' }} /> <b>Document under verification.</b> We will email <b>{b.email}</b> as soon as it is approved (usually within a few hours during working time). This page refreshes automatically.</div>}
-
           {b.status === 'document_rejected' && (
             <form onSubmit={reupload}>
-              <div className="note" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}><FiAlertTriangle style={{ verticalAlign: '-2px' }} /> <b>Document not accepted.</b>{b.document?.reviewNote ? ` Reason: ${b.document.reviewNote}` : ''}</div>
+              <div className="note" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}><FiAlertTriangle style={{ verticalAlign: '-2px' }} /> <b>Please upload a new photo ID to continue to payment.</b></div>
               <div className="field"><label htmlFor="nd"><FiUpload style={{ verticalAlign: '-2px' }} /> Upload a new photo ID (PDF/JPG/PNG, max 5 MB)</label><input id="nd" type="file" accept=".pdf,.jpg,.jpeg,.png" onChange={(e) => setNewDoc(e.target.files?.[0] || null)} /></div>
-              <button className="btn btn-primary" disabled={busy} type="submit">{busy ? 'Uploading…' : 'Submit new document'}</button>
+              <button className="btn btn-primary" disabled={busy} type="submit">{busy ? 'Uploading…' : 'Upload and continue'}</button>
             </form>
           )}
 
-          {['verified', 'payment_pending'].includes(b.status) && (
+          {b.status === 'payment_pending' && (
             <div>
-              <div className="success"><FiCheckCircle style={{ verticalAlign: '-2px' }} /> <b>Document verified.</b> You can now complete the payment.</div>
-              <button className="btn btn-primary" onClick={pay} disabled={busy} style={{ width: '100%', justifyContent: 'center', opacity: busy ? .65 : 1 }}><FiCreditCard /> {busy ? 'Please wait…' : `Pay ${rs(b.amount)} securely`}</button>
+              {phase ? <div className="note" role="status"><b>Processing payment…</b> {{ opening: 'Opening secure checkout.', checkout: 'Complete the payment in the Razorpay window.', verifying: 'Confirming your payment. Please do not close this page.', confirming: 'Waiting for confirmation.' }[phase]}</div>
+                : !err && b.paymentFailure && <div className="note">Last payment attempt failed: {b.paymentFailure}</div>}
+              <button className="btn btn-primary" onClick={() => pay()} disabled={busy || !!phase} style={{ width: '100%', justifyContent: 'center', opacity: busy || phase ? .65 : 1 }}><FiCreditCard /> {phase ? 'Please wait…' : failed || b.paymentFailure ? `Retry Payment (${rs(b.amount)})` : `Pay ${rs(b.amount)} securely`}</button>
               <small style={{ display: 'block', marginTop: 8, color: 'var(--muted)' }}>Secured by Razorpay (UPI, cards, netbanking, wallets). If money is debited but the ticket is not shown, do not pay again — it will be confirmed automatically.</small>
             </div>
           )}

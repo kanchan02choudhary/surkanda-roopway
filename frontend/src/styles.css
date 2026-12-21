@@ -304,7 +304,7 @@ p{color:var(--muted)}
 .badge.paid,.badge.verified{background:#e0f3e6;color:#1e5a2b}
 .badge.pending_verification,.badge.payment_pending{background:#fff1c9;color:#6a4b00}
 .badge.document_rejected,.badge.cancelled{background:#fdecea;color:#8a1f1f}
-.stepper{list-style:none;display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:26px}
+.stepper{list-style:none;display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:26px}
 .stepper li{display:grid;justify-items:center;gap:6px;text-align:center;font-size:.72rem;color:var(--muted)}
 .stepper i{font-style:normal;width:30px;height:30px;border-radius:50%;display:grid;place-items:center;background:var(--sand);font-weight:600;font-size:.85rem}
 .stepper li.now i{background:var(--saffron);color:#031c21}

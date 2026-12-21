@@ -41,7 +41,7 @@ export default function Booking() {
       body.append('name', f.name.trim()); body.append('phone', f.phone.trim()); body.append('email', f.email.trim())
       body.append('visitDate', f.date); body.append('quantity', f.qty); body.append('idDocument', file)
       const r = await bookingApi.create(body)
-      nav(`/booking/${r.bookingId}?t=${r.accessToken}&new=1`)
+      nav(`/booking/${r.bookingId}?t=${r.accessToken}&new=1`, { state: { payment: r.payment } })
     } catch (error) { setErr(error.message); setBusy(false) }
   }
 
@@ -58,8 +58,8 @@ export default function Booking() {
           <Reveal>
             <form className="panel" onSubmit={submit} noValidate>
               <h3><FiUsers /> Booking details</h3>
-              <div className="steps-mini"><span className="on">1. Details &amp; ID</span><span>2. Verification</span><span>3. Payment</span><span>4. E-ticket</span></div>
-              <div className="note"><b>How it works:</b> submit your details and photo ID now. Our team verifies the document, then you get an email to pay securely. Your e-ticket is emailed right after payment.</div>
+              <div className="steps-mini"><span className="on">1. Booking details</span><span>2. Payment</span><span>3. E-ticket</span></div>
+              <div className="note"><b>How it works:</b> submit your details and photo ID, then pay securely with Razorpay. Your e-ticket is emailed right after payment.</div>
               {err && <div className="note" role="alert" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}>{err}</div>}
               <div className="field"><label htmlFor="n">Full name</label><input id="n" required value={f.name} onChange={set('name')} placeholder="As on your ID" /></div>
               <div className="two">
@@ -71,8 +71,8 @@ export default function Booking() {
                 <div className="field"><label htmlFor="q">Number of tickets</label><select id="q" value={f.qty} onChange={set('qty')}>{Array.from({ length: cfg.maxQty }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} Ticket{n > 1 ? 's' : ''}</option>)}</select></div>
               </div>
               <div className="field"><label htmlFor="idDocument"><FiUpload style={{ verticalAlign: '-2px' }} /> Photo ID document (PDF/JPG/PNG, max 5 MB)</label><input id="idDocument" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required onChange={(e) => setFile(e.target.files?.[0] || null)} /><small>Aadhaar / Driving licence / Passport / Voter ID. Used only for entry verification and deleted after your visit.</small></div>
-              <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: '100%', justifyContent: 'center', opacity: busy ? .65 : 1 }}>{busy ? 'Submitting…' : 'Submit for Verification'}</button>
-              <small style={{ display: 'block', marginTop: 10, color: 'var(--muted)' }}>No payment is taken at this step.</small>
+              <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: '100%', justifyContent: 'center', opacity: busy ? .65 : 1 }}>{busy ? 'Submitting…' : 'Book & Pay'}</button>
+              <small style={{ display: 'block', marginTop: 10, color: 'var(--muted)' }}>Razorpay checkout opens right after you submit.</small>
             </form>
           </Reveal>
           <Reveal delay={120}>
@@ -87,7 +87,7 @@ export default function Booking() {
               <ul>
                 <li><FiCheck /> Two-way ropeway ride included</li>
                 <li><FiCheck /> Valid for the selected date only</li>
-                <li><FiCheck /> Pay only after your document is verified</li>
+                <li><FiCheck /> Secure payment with instant e-ticket</li>
                 <li><FiCheck /> Cancel online: free before payment; refund as per <a href="/refund-policy" style={{ textDecoration: 'underline' }}>policy</a> after</li>
               </ul>
             </div>
