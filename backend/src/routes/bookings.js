@@ -2,7 +2,7 @@ import { Router } from 'express';
 import crypto from 'crypto';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
-import Booking, { STATUS } from '../models/Booking.js';
+import Booking, { STATUS, PAYABLE } from '../models/Booking.js';
 import IdDocument from '../models/IdDocument.js';
 import { config } from '../config.js';
 import { upload, hasValidFileSignature } from '../middleware/upload.js';
@@ -11,7 +11,7 @@ import { addDaysISO, istParts, todayIST } from '../lib/time.js';
 import { computeBreakdown, rupees } from '../lib/pricing.js';
 import { mails } from '../lib/mailer.js';
 import { buildTicket, ticketPdf } from '../lib/ticket.js';
-import { finalizePayment, gateway, verifyCheckoutSignature } from '../lib/payments.js';
+import { ensureTicket, finalizePayment, gateway, verifyCheckoutSignature } from '../lib/payments.js';
 import { cancelBooking, cancellationPolicy } from '../lib/cancellation.js';
 
 const router = Router();
@@ -32,9 +32,10 @@ const newBookingId = () => { const p = istParts(); return `SR${String(p.y).slice
 async function present(b) {
   const out = {
     bookingId: b.bookingId, name: b.name, email: maskEmail(b.email), visitDate: b.visitDate, quantity: b.quantity,
-    amount: b.amount, status: b.status, createdAt: b.createdAt,
+    amount: b.amount, status: PAYABLE.includes(b.status) ? STATUS.PAYMENT_PENDING : b.status, createdAt: b.createdAt,
     breakdown: computeBreakdown(b.quantity),
-    document: { originalName: b.document?.originalName, reviewStatus: b.document?.reviewStatus, reviewNote: b.document?.reviewNote },
+    document: { originalName: b.document?.originalName },
+    paymentFailure: PAYABLE.includes(b.status) ? b.payment?.failureReason : undefined,
     cancellation: b.status === STATUS.CANCELLED ? b.cancellation : undefined,
     policy: b.status === STATUS.CANCELLED ? undefined : cancellationPolicy(b),
   };
@@ -43,6 +44,33 @@ async function present(b) {
     out.ticket = { billNo: t.billNo, issuedAt: t.issuedAt, lines: t.lines, qrDataUrl: t.qrDataUrl, paymentId: b.payment?.paymentId };
   }
   return out;
+}
+
+const checkout = (b, orderId) => ({ keyId: config.razorpay.keyId, orderId, amount: b.amount, currency: 'INR', bookingId: b.bookingId, name: b.name, email: b.email, phone: b.phone });
+
+/** Re-uses the booking's Razorpay order; creates one only if none is usable. Safe under parallel calls. */
+async function getOrder(b) {
+  const rz = gateway();
+  const previous = b.payment?.orderId;
+  if (previous) {
+    let existing;
+    try { existing = await rz.orders.fetch(previous); } catch (e) { if (![400, 404].includes(e.statusCode)) throw e; }
+    if (existing?.status === 'paid') {
+      const list = await rz.orders.fetchPayments(previous);
+      const captured = list.items?.find((p) => p.status === 'captured');
+      if (captured) { await finalizePayment(b, captured); return { alreadyPaid: true }; }
+    }
+    if (existing && existing.amount === b.amount) return checkout(b, previous);
+  }
+  const order = await rz.orders.create({ amount: b.amount, currency: 'INR', receipt: b.bookingId, notes: { bookingId: b.bookingId, visitDate: b.visitDate } });
+  const saved = await Booking.updateOne(
+    { _id: b._id, status: { $in: PAYABLE }, 'payment.orderId': previous || null },
+    { $set: { status: STATUS.PAYMENT_PENDING, 'payment.orderId': order.id }, $addToSet: { 'payment.orderIds': order.id } },
+  );
+  if (saved.matchedCount) return checkout(b, order.id);
+  const fresh = await Booking.findById(b._id); // another request won
+  if (PAYABLE.includes(fresh.status) && fresh.payment?.orderId) return checkout(fresh, fresh.payment.orderId);
+  const err = new Error('Booking changed. Please refresh.'); err.status = 409; throw err;
 }
 
 router.get('/config', (_, res) => {
@@ -54,7 +82,13 @@ router.get('/config', (_, res) => {
   });
 });
 
-// 1) Customer submits details + ID document. No payment yet.
+// 1) Customer submits the form; the response carries the Razorpay order so checkout opens immediately.
+const respondCreated = async (res, b, accessToken, code) => {
+  let payment = null;
+  try { const o = await getOrder(b); if (!o.alreadyPaid) payment = o; } catch (e) { console.error('[order] failed', b.bookingId, e.error?.description || e.message); }
+  res.status(code).json({ bookingId: b.bookingId, accessToken, payment, message: payment ? 'Booking submitted. Please complete the payment.' : 'Booking submitted. Open your booking to pay.' });
+};
+
 router.post('/', createLimiter, upload.single('idDocument'), async (req, res, next) => {
   try {
     const data = input.parse(req.body);
@@ -64,16 +98,33 @@ router.post('/', createLimiter, upload.single('idDocument'), async (req, res, ne
     if (!req.file) return res.status(400).json({ message: 'Please upload a valid ID document (PDF, JPG or PNG, max 5 MB).' });
     if (!hasValidFileSignature(req.file)) return res.status(400).json({ message: 'The uploaded file is not a valid PDF, JPG or PNG.' });
 
+    // Same details + same file = same submission (double click / resubmit).
+    const submissionKey = crypto.createHash('sha256').update(JSON.stringify([data.name, data.phone, data.email.toLowerCase(), data.visitDate, data.quantity])).update(req.file.buffer).digest('hex');
+    const findDuplicate = () => Booking.findOne({ submissionKey }).select('+accessToken');
+    const dup = await findDuplicate();
+    if (dup) {
+      if (PAYABLE.includes(dup.status) && Date.now() - dup.createdAt < 30 * 60 * 1000) return await respondCreated(res, dup, dup.accessToken, 200);
+      await Booking.updateOne({ _id: dup._id }, { $unset: { submissionKey: '' } });
+    }
+
     const bookingId = newBookingId();
     const accessToken = crypto.randomBytes(24).toString('hex');
     const doc = await IdDocument.create({ bookingId, originalName: req.file.originalname.slice(0, 120), mimeType: req.file.mimetype, size: req.file.size, data: req.file.buffer });
-    const booking = await Booking.create({
-      ...data, bookingId, accessToken, amount: config.pricing.pricePaise * data.quantity,
-      status: STATUS.PENDING_VERIFICATION,
-      document: { docId: doc._id, originalName: doc.originalName, mimeType: doc.mimeType, size: doc.size, submittedAt: new Date(), reviewStatus: 'pending_review' },
-    });
-    await mails.bookingReceived(booking, accessToken);
-    res.status(201).json({ bookingId, accessToken, message: 'Booking request received. We will email you once your document is verified.' });
+    let booking;
+    try {
+      booking = await Booking.create({
+        ...data, bookingId, accessToken, submissionKey, amount: config.pricing.pricePaise * data.quantity,
+        status: STATUS.PAYMENT_PENDING,
+        document: { docId: doc._id, originalName: doc.originalName, mimeType: doc.mimeType, size: doc.size, submittedAt: new Date() },
+      });
+    } catch (e) {
+      await IdDocument.deleteOne({ _id: doc._id });
+      const winner = e.code === 11000 && await findDuplicate();
+      if (!winner) throw e;
+      return await respondCreated(res, winner, winner.accessToken, 200);
+    }
+    mails.bookingReceived(booking, accessToken).catch((e) => console.error('booking mail failed', e.message));
+    await respondCreated(res, booking, accessToken, 201);
   } catch (e) { next(e); }
 });
 
@@ -87,7 +138,13 @@ router.post('/resend-link', linkLimiter, async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-router.get('/:bookingId', loadBooking, async (req, res, next) => { try { res.json(await present(req.booking)); } catch (e) { next(e); } });
+router.get('/:bookingId', loadBooking, async (req, res, next) => {
+  try {
+    let b = req.booking;
+    if (b.status === STATUS.PAID && !b.ticket?.billNo) { await ensureTicket(b._id); b = await Booking.findById(b._id); }
+    res.json(await present(b));
+  } catch (e) { next(e); }
+});
 
 // Re-upload after rejection
 router.put('/:bookingId/document', loadBooking, upload.single('idDocument'), async (req, res, next) => {
@@ -98,41 +155,20 @@ router.put('/:bookingId/document', loadBooking, upload.single('idDocument'), asy
     await IdDocument.deleteMany({ bookingId: b.bookingId });
     const doc = await IdDocument.create({ bookingId: b.bookingId, originalName: req.file.originalname.slice(0, 120), mimeType: req.file.mimetype, size: req.file.size, data: req.file.buffer });
     b.document = { docId: doc._id, originalName: doc.originalName, mimeType: doc.mimeType, size: doc.size, submittedAt: new Date(), reviewStatus: 'pending_review' };
-    b.status = STATUS.PENDING_VERIFICATION; await b.save();
-    await mails.bookingReceived(b, req.token);
-    res.json({ message: 'New document submitted for verification.' });
+    b.status = STATUS.PAYMENT_PENDING; await b.save();
+    res.json({ message: 'Document updated. You can pay now.' });
   } catch (e) { next(e); }
 });
 
-// 2) Payment is only possible after staff approved the document.
+// 2) Pay / retry payment. No admin approval required.
 router.post('/:bookingId/pay', loadBooking, async (req, res, next) => {
   try {
     const b = req.booking;
     if (b.status === STATUS.PAID) return res.status(409).json({ message: 'This booking is already paid.' });
-    if (![STATUS.VERIFIED, STATUS.PAYMENT_PENDING].includes(b.status)) return res.status(409).json({ message: 'Payment is available only after your document is verified.' });
+    if (!PAYABLE.includes(b.status)) return res.status(409).json({ message: 'Payment is not available for this booking.' });
     if (b.visitDate < todayIST()) return res.status(409).json({ message: 'The visit date has passed.' });
-
-    const rz = gateway();
-    let orderId = b.payment?.orderId;
-    if (orderId) {
-      try {
-        const existing = await rz.orders.fetch(orderId);
-        if (existing.status === 'paid') {
-          const list = await rz.orders.fetchPayments(orderId);
-          const captured = list.items?.find((p) => p.status === 'captured');
-          if (captured) { const r = await finalizePayment(b, captured); return res.json({ alreadyPaid: true, message: 'Payment already received.', bookingId: r.booking.bookingId }); }
-        }
-        if (existing.amount !== b.amount) orderId = null;
-      } catch { orderId = null; }
-    }
-    if (!orderId) {
-      const order = await rz.orders.create({ amount: b.amount, currency: 'INR', receipt: b.bookingId, notes: { bookingId: b.bookingId, visitDate: b.visitDate } });
-      orderId = order.id;
-      await Booking.updateOne({ _id: b._id }, { $set: { status: STATUS.PAYMENT_PENDING, 'payment.orderId': orderId }, $addToSet: { 'payment.orderIds': orderId } });
-    } else if (b.status !== STATUS.PAYMENT_PENDING) {
-      await Booking.updateOne({ _id: b._id }, { $set: { status: STATUS.PAYMENT_PENDING } });
-    }
-    res.json({ keyId: config.razorpay.keyId, orderId, amount: b.amount, currency: 'INR', bookingId: b.bookingId, name: b.name, email: b.email, phone: b.phone });
+    const o = await getOrder(b);
+    res.json(o.alreadyPaid ? { alreadyPaid: true, message: 'Payment already received.', bookingId: b.bookingId } : o);
   } catch (e) { next(e); }
 });
 
@@ -143,8 +179,14 @@ router.post('/:bookingId/verify-payment', loadBooking, async (req, res, next) =>
     const b = req.booking;
     const known = [b.payment?.orderId, ...(b.payment?.orderIds || [])];
     if (!known.includes(d.razorpay_order_id)) return res.status(404).json({ message: 'Order does not belong to this booking.' });
-    const payment = await gateway().payments.fetch(d.razorpay_payment_id); // confirm with Razorpay, not only the browser signature
+    let payment = await gateway().payments.fetch(d.razorpay_payment_id); // confirm with Razorpay, not only the browser signature
+    if (payment.order_id !== d.razorpay_order_id) return res.status(400).json({ message: 'Payment does not match the order.' });
+    if (payment.status === 'authorized' && payment.amount === b.amount) {
+      try { payment = await gateway().payments.capture(payment.id, b.amount, 'INR'); }
+      catch { payment = await gateway().payments.fetch(payment.id); } // auto-capture may have just done it
+    }
     const r = await finalizePayment(b, payment);
+    if (r.booking.status !== STATUS.PAID) return res.status(409).json({ message: 'Booking is cancelled. Any amount paid will be refunded.' });
     res.json({
       message: r.emailSent === false ? 'Payment verified. Your ticket is ready below; the email is delayed — you can download it from this page.' : 'Payment verified. Your e-ticket has been emailed.',
       bookingId: b.bookingId, emailSent: r.emailSent ?? Boolean(r.booking.ticketSentAt),

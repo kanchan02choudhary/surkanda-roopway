@@ -26,7 +26,7 @@ app.use('/api/webhooks/razorpay', express.raw({ type: '*/*', limit: '1mb' }), we
 app.use(express.json({ limit: '1mb' }));
 app.use('/api', rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
 
-app.get('/api/health', (_, res) => res.json({ status: 'ok', service: 'Surkanda Ropeway API', db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
+app.get('/api/health', (_, res) => res.json({ status: 'ok', service: 'Surkanda Ropeway API', paymentFlow: 'direct', db: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected' }));
 app.use('/api/contact', contactRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/admin', adminRoutes);

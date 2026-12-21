@@ -44,20 +44,12 @@ const staff = () => config.staffEmail;
 export const mails = {
   async bookingReceived(b, token) {
     const r = await deliver(b, 'booking_received', {
-      to: b.email, subject: `Booking request received – ${b.bookingId}`,
-      html: shell('Booking request received', `<p>Dear ${esc(b.name)},</p><p>We have received your ropeway booking request and ID document. Our team is verifying your document. <b>You will get another email as soon as it is verified</b> — payment is only needed after that.</p>${details(b)}${btn(manageLink(b, token), 'Track / manage booking')}<p style="font-size:13px;color:#566669">Keep this email — the link above is private to you. You can cancel the request from the same page.</p>`),
+      to: b.email, subject: `Booking submitted – ${b.bookingId}`,
+      html: shell('Booking submitted', `<p>Dear ${esc(b.name)},</p><p>Your ropeway booking is saved. If you have not paid yet, complete the payment to receive your e-ticket.</p>${details(b)}${btn(manageLink(b, token), 'Pay / manage booking')}<p style="font-size:13px;color:#566669">Keep this email — the link above is private to you. You can cancel from the same page.</p>`),
     });
-    if (staff()) await deliver(b, 'staff_new_booking', { to: staff(), subject: `[Action] New booking to verify – ${b.bookingId}`, html: shell('New booking to verify', `<p>${esc(b.name)} (${esc(b.phone)}) submitted an ID document.</p>${details(b)}${btn(`${config.frontendUrl}/admin`, 'Open admin panel')}`) });
+    if (staff()) await deliver(b, 'staff_new_booking', { to: staff(), subject: `New booking – ${b.bookingId}`, html: shell('New booking (awaiting payment)', `<p>${esc(b.name)} (${esc(b.phone)}) submitted a booking.</p>${details(b)}${btn(`${config.frontendUrl}/admin`, 'Open admin panel')}`) });
     return r;
   },
-  documentApproved: (b, token) => deliver(b, 'document_approved', {
-    to: b.email, subject: `Document verified – complete payment for ${b.bookingId}`,
-    html: shell('Document verified ✔', `<p>Dear ${esc(b.name)},</p><p>Your ID document has been verified. You can now pay securely and get your e-ticket.</p>${details(b)}${btn(manageLink(b, token), `Pay ₹${rupees(b.amount)} now`)}<p style="font-size:13px;color:#566669">Your e-ticket will be emailed immediately after successful payment.</p>`),
-  }),
-  documentRejected: (b, token, note) => deliver(b, 'document_rejected', {
-    to: b.email, subject: `Action needed: ID document not accepted – ${b.bookingId}`,
-    html: shell('Document not accepted', `<p>Dear ${esc(b.name)},</p><p>We could not verify the document you uploaded.</p>${note ? `<p style="background:#fff6d9;border-left:4px solid #e0a21c;padding:10px 14px"><b>Reason:</b> ${esc(note)}</p>` : ''}<p>Please upload a clear, valid photo ID (PDF/JPG/PNG, max 5 MB) from your booking page.</p>${details(b)}${btn(manageLink(b, token), 'Upload a new document')}`),
-  }),
   async ticket(b, token) {
     const t = await buildTicket(b);
     const pdf = await ticketPdf(t);
@@ -83,7 +75,7 @@ export const mails = {
   }),
   resendLink: (b, token) => deliver(b, 'booking_link', {
     to: b.email, subject: `Your booking link – ${b.bookingId}`,
-    html: shell('Your booking link', `<p>Dear ${esc(b.name)},</p><p>Use the button below to see the status of your booking, pay (once verified), download your ticket, or cancel.</p>${details(b)}${btn(manageLink(b, token), 'Open my booking')}<p style="font-size:13px;color:#566669">If you did not ask for this email you can ignore it.</p>`),
+    html: shell('Your booking link', `<p>Dear ${esc(b.name)},</p><p>Use the button below to see the status of your booking, pay, download your ticket, or cancel.</p>${details(b)}${btn(manageLink(b, token), 'Open my booking')}<p style="font-size:13px;color:#566669">If you did not ask for this email you can ignore it.</p>`),
   }),
   staffAlert: (b, subject, text) => staff() && deliver(b, 'staff_alert', { to: staff(), subject: `[Alert] ${subject} – ${b.bookingId}`, html: shell(subject, `<p>${esc(text)}</p>${details(b)}`) }),
 };

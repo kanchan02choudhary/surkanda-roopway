@@ -79,3 +79,51 @@ test('file signature check rejects spoofed uploads', () => {
 test('all route modules load (import graph is valid)', async () => {
   for (const m of ['bookings', 'admin', 'webhook', 'contact']) await import(`../src/routes/${m}.js`);
 });
+
+test('payment: ticket issued and emailed once across verify + webhook; duplicate payment refunded', async () => {
+  const { default: Booking } = await import('../src/models/Booking.js');
+  const { default: Counter } = await import('../src/models/Counter.js');
+  const { finalizePayment, gateway } = await import('../src/lib/payments.js');
+  const { mails } = await import('../src/lib/mailer.js');
+  const { config } = await import('../src/config.js');
+  config.razorpay.keyId ||= 'k'; config.razorpay.keySecret ||= 's';
+  const row = { _id: '1', bookingId: 'SR1', status: 'payment_pending', amount: 45000, payment: { orderId: 'o1' }, save: async () => {} };
+  let sent = 0, bills = 0, refunds = 0;
+  const q = (v) => ({ select: async () => v, then: (ok, no) => Promise.resolve(v).then(ok, no) });
+  Booking.findOneAndUpdate = (f, u) => {
+    if (u.$set.ticketLock) { if (row.status !== 'paid' || row.ticketSentAt || row.ticketLock) return q(null); row.ticketLock = 1; return q(row); }
+    if (!f.status.$in.includes(row.status)) return q(null);
+    row.status = 'paid'; row.payment.paymentId = u.$set['payment.paymentId']; return q(row);
+  };
+  Booking.findById = () => q(row);
+  Booking.updateOne = async (f, u) => { if (u.$set?.ticketSentAt) row.ticketSentAt = 1; if (u.$unset?.ticketLock === '') delete row.ticketLock; };
+  Counter.findOneAndUpdate = async () => ({ seq: ++bills });
+  mails.ticket = async () => { sent++; return { status: 'sent' }; };
+  mails.staffAlert = async () => {};
+  gateway().payments.refund = async () => { refunds++; };
+  const p = { id: 'p1', order_id: 'o1', amount: 45000, currency: 'INR', status: 'captured' };
+  await assert.rejects(finalizePayment(row, { ...p, status: 'failed' }));
+  await Promise.all([finalizePayment(row, p), finalizePayment(row, p)]);
+  await finalizePayment(row, p);
+  assert.deepEqual([sent, bills, refunds], [1, 1, 0]);
+  await finalizePayment(row, { ...p, id: 'p2' });
+  assert.deepEqual([sent, bills, refunds], [1, 1, 1]);
+});
+
+test('POST /pay works without document approval (all unpaid statuses)', async () => {
+  const { default: express } = await import('express');
+  const { default: Booking } = await import('../src/models/Booking.js');
+  const { default: routes } = await import('../src/routes/bookings.js');
+  const { gateway } = await import('../src/lib/payments.js');
+  let status;
+  Booking.findOne = () => ({ select: async () => ({ _id: '1', bookingId: 'SR1', accessToken: 'tok', status, amount: 22500, visitDate: '2099-01-01', payment: {} }) });
+  Booking.updateOne = async () => ({ matchedCount: 1 });
+  gateway().orders.create = async () => ({ id: 'order_x' });
+  const server = express().use(express.json()).use('/b', routes).listen(0);
+  try {
+    for (status of ['payment_pending', 'pending_verification', 'verified', 'cancelled']) {
+      const r = await fetch(`http://127.0.0.1:${server.address().port}/b/SR1/pay`, { method: 'POST', headers: { 'x-booking-token': 'tok' } });
+      assert.equal(r.status, status === 'cancelled' ? 409 : 200, status);
+    }
+  } finally { server.close(); }
+});

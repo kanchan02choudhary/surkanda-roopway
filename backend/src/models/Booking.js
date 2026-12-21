@@ -1,9 +1,9 @@
 import mongoose from 'mongoose';
 
 export const STATUS = {
-  PENDING_VERIFICATION: 'pending_verification', // document uploaded, waiting for staff review
+  PENDING_VERIFICATION: 'pending_verification', // LEGACY (old bookings only): treated as payment_pending
   DOCUMENT_REJECTED: 'document_rejected',       // staff rejected, customer can re-upload
-  VERIFIED: 'verified',                          // document approved -> payment allowed
+  VERIFIED: 'verified',                          // LEGACY: treated as payment_pending
   PAYMENT_PENDING: 'payment_pending',            // Razorpay order created
   PAID: 'paid',                                  // ticket issued
   CANCELLED: 'cancelled',
@@ -21,7 +21,7 @@ const bookingSchema = new mongoose.Schema({
   quantity: { type: Number, required: true, min: 1, max: 20 },
   amount: { type: Number, required: true }, // paise, GST inclusive
   currency: { type: String, default: 'INR' },
-  status: { type: String, enum: Object.values(STATUS), default: STATUS.PENDING_VERIFICATION, index: true },
+  status: { type: String, enum: Object.values(STATUS), default: STATUS.PAYMENT_PENDING, index: true },
 
   document: {
     docId: mongoose.Schema.Types.ObjectId,
@@ -31,7 +31,7 @@ const bookingSchema = new mongoose.Schema({
   },
 
   payment: {
-    orderId: String, orderIds: [String], paymentId: String, paidAt: Date, method: String,
+    orderId: String, orderIds: [String], paymentId: String, paidAt: Date, method: String, failedAt: Date, failureReason: String,
   },
 
   ticket: { billNo: String, billSeq: Number, issuedAt: Date },
@@ -44,7 +44,12 @@ const bookingSchema = new mongoose.Schema({
   },
 
   ticketSentAt: Date,
+  ticketLock: Date, // only one request at a time issues / emails the ticket
+  submissionKey: { type: String, unique: true, sparse: true }, // blocks double-submitted forms
   emails: [emailLog],
 }, { timestamps: true });
+
+/** Unpaid states from which payment is allowed (includes legacy verification states). */
+export const PAYABLE = [STATUS.PAYMENT_PENDING, STATUS.PENDING_VERIFICATION, STATUS.VERIFIED];
 
 export default mongoose.model('Booking', bookingSchema);

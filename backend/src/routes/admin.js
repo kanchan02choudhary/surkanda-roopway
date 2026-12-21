@@ -35,19 +35,13 @@ router.get('/bookings/:bookingId/document', async (req, res, next) => {
   } catch (e) { next(e); }
 });
 
-// Staff document verification: approve -> customer can pay; reject -> customer re-uploads
+// Optional staff note on the ID document. Does NOT change booking status or block payment.
 router.patch('/bookings/:bookingId/document', async (req, res, next) => {
   try {
     const { status, note = '' } = z.object({ status: z.enum(['approved', 'rejected']), note: z.string().trim().max(500).optional() }).parse(req.body);
-    if (status === 'rejected' && note.trim().length < 3) return res.status(400).json({ message: 'Please give a short reason for rejection.' });
-    const b = await Booking.findOne({ bookingId: req.params.bookingId }).select('+accessToken');
+    const b = await Booking.findOneAndUpdate({ bookingId: req.params.bookingId }, { $set: { 'document.reviewStatus': status, 'document.reviewNote': note, 'document.reviewedAt': new Date() } }, { new: true });
     if (!b) return res.status(404).json({ message: 'Booking not found.' });
-    if (b.status !== STATUS.PENDING_VERIFICATION) return res.status(409).json({ message: `Booking is "${b.status}" — only bookings pending verification can be reviewed.` });
-    b.status = status === 'approved' ? STATUS.VERIFIED : STATUS.DOCUMENT_REJECTED;
-    b.document.reviewStatus = status; b.document.reviewNote = note; b.document.reviewedAt = new Date();
-    await b.save();
-    if (status === 'approved') await mails.documentApproved(b, b.accessToken); else await mails.documentRejected(b, b.accessToken, note);
-    res.json({ message: status === 'approved' ? 'Approved. Payment link emailed to the customer.' : 'Rejected. Customer has been emailed.', bookingId: b.bookingId, status: b.status });
+    res.json({ message: 'Document note saved. Booking status is unchanged.', bookingId: b.bookingId, status: b.status });
   } catch (e) { next(e); }
 });
 
