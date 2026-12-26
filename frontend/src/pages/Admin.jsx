@@ -1,79 +1,126 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { adminApi } from '../lib/api.js'
+import { adminApi, apiRequest } from '../lib/api.js'
 
-const rs = (p) => `₹${(p / 100).toFixed(2)}`
-const TABS = [['payment_pending', 'Awaiting payment'], ['paid', 'Paid'], ['cancelled', 'Cancelled'], ['', 'All']]
+const rs = (p = 0) => `₹${(p / 100).toFixed(2)}`
+const CSS = `
+.ad{display:flex;flex-wrap:wrap;align-items:stretch;min-height:100vh;background:#f4f6f5;color:#1f2b28;font-size:14px}
+.ad *{box-sizing:border-box}
+.ad aside{flex:1 0 220px;background:#173f35;padding:20px 12px;color:#fff}
+.ad aside b{display:block;font-size:17px;padding:0 12px 16px}
+.ad aside button{display:block;width:100%;text-align:left;background:none;border:0;border-radius:8px;color:#fff;padding:11px 12px;cursor:pointer;font:inherit}
+.ad aside button.on,.ad aside button:hover{background:#ffffff24}
+.ad main{flex:999 1 320px;min-width:0;padding:24px}
+.ad h2{font-size:24px;margin:0 0 16px}.ad h3{font-size:18px;margin:20px 0 10px}.ad p{margin:8px 0;overflow-wrap:anywhere}
+.ad .panel,.ad .tw,.al{background:#fff;border:1px solid #e1e7e4;border-radius:12px;box-shadow:0 2px 8px #0000000d}
+.ad .panel{padding:20px}
+.ad .stats{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px}
+.ad .stats .panel{padding:16px;color:#5d6b67}.ad .stats h3{margin:6px 0 0;font-size:22px;color:#173f35}
+.ad .filters{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;align-items:end;margin-bottom:16px}
+.ad label{display:flex;flex-direction:column;gap:4px;font-size:12px;margin:0}
+.ad input,.ad select{width:100%;height:40px;padding:0 10px;border:1px solid #cbd5d1;border-radius:8px;background:#fff;font:inherit}
+.ad .btn{padding:8px 14px;font-size:13px;margin:4px 4px 4px 0}
+.ad .tw{overflow-x:auto}
+.ad table{width:100%;border-collapse:collapse;font-size:13px}
+.ad th{background:#eaf0ed;font-weight:600}
+.ad td,.ad th{border-bottom:1px solid #e8edeb;padding:11px 12px;text-align:left;vertical-align:middle;white-space:nowrap}
+.ad .tag{display:inline-block;padding:3px 10px;border-radius:20px;background:#fff1d6;color:#8a5a00;font-size:12px;text-transform:capitalize}
+.ad .tag.paid{background:#dcf3e4;color:#17663a}.ad .tag.cancelled{background:#fde3e1;color:#9d231b}
+.al{max-width:400px;margin:80px auto;padding:32px}.al h3{margin:0 0 20px;text-align:center}
+.al input{width:100%;height:44px;padding:0 12px;margin-bottom:12px;border:1px solid #cbd5d1;border-radius:8px}
+.al button{width:100%;justify-content:center}
+`
+const tag = (s = '') => <span className={`tag ${s}`}>{s.replace(/_/g, ' ')}</span>
+const PAGES = ['Dashboard', 'Bookings', 'Cancellations & Refunds']
 
 export default function Admin() {
-  const [key, setKey] = useState(() => sessionStorage.getItem('sr_admin') || '')
-  const [input, setInput] = useState('')
-  const [tab, setTab] = useState('payment_pending')
-  const [q, setQ] = useState('')
-  const [rows, setRows] = useState(null)
-  const [err, setErr] = useState('')
+  const [key, setKey] = useState('')
+  const [entry, setEntry] = useState({ email: '', password: '' })
+  const [page, setPage] = useState('Dashboard')
+  const [f, setF] = useState({ q: '', view: '', status: '', visitDate: '', bookedOn: '' })
+  const [stats, setStats] = useState(null)
+  const [rows, setRows] = useState([])
+  const [b, setB] = useState(null)
   const [msg, setMsg] = useState('')
-  const [busyId, setBusyId] = useState('')
-  const api = useMemo(() => (key ? adminApi(key) : null), [key])
-
-  useEffect(() => { document.title = 'Admin – Surkanda Ropeway'; const m = document.createElement('meta'); m.name = 'robots'; m.content = 'noindex,nofollow'; document.head.appendChild(m); return () => m.remove() }, [])
-
+  const [busy, setBusy] = useState(false)
+  const api = useMemo(() => adminApi(key), [key])
   const load = useCallback(async () => {
-    if (!api) return
-    try { setRows(await api.list(tab, q)); setErr('') }
-    catch (e) { setErr(e.message); if (/unauthorized/i.test(e.message)) { sessionStorage.removeItem('sr_admin'); setKey('') } }
-  }, [api, tab, q])
+    if (!key) return
+    try {
+      const params = page === 'Bookings' ? f : page === 'Dashboard' ? {} : { status: 'cancelled' }
+      const [s, r] = await Promise.all([api.stats(), api.search(params)])
+      setStats(s); setRows(r)
+    } catch (e) { setMsg(e.message); if (/unauthorized/i.test(e.message)) setKey('') }
+  }, [api, key, page, f])
   useEffect(() => { load() }, [load])
-
-  const act = async (id, fn) => { setBusyId(id); setMsg(''); setErr(''); try { const r = await fn(); setMsg(r.message); await load() } catch (e) { setErr(e.message) } finally { setBusyId('') } }
-  const view = async (id) => { try { window.open(await api.documentBlobUrl(id), '_blank', 'noopener') } catch (e) { setErr(e.message) } }
-  const cancel = (r) => { const reason = window.prompt('Cancellation reason (e.g. closed due to weather). Customer is emailed; paid tickets get a 100% refund:'); if (reason) act(r.bookingId, () => api.cancel(r.bookingId, reason)) }
+  const run = async (fn) => { setBusy(true); setMsg(''); try { const r = await fn(); if (r?.message) setMsg(r.message) } catch (e) { setMsg(e.message) } setBusy(false) }
+  const open = (id) => run(async () => setB(await api.detail(id)))
+  const after = async (p) => { const r = await p; setB(await api.detail(b.bookingId)); await load(); return r }
+  const cancel = (closure) => {
+    const reason = window.prompt(closure ? 'Why is the ropeway not operating?' : 'Cancellation reason')
+    if (!reason || !window.confirm(`Cancel ${b.bookingId}${b.status === 'paid' ? ` and refund ${rs(b.amount)} (100%)` : ''}?`)) return
+    run(() => after(api.cancel(b.bookingId, closure ? `Ropeway not operational: ${reason}` : reason)))
+  }
+  const field = (k, props) => <input {...props} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
 
   if (!key) return (
-    <section className="section"><div className="container"><form className="panel" style={{ maxWidth: 440, margin: 'auto' }} onSubmit={(e) => { e.preventDefault(); sessionStorage.setItem('sr_admin', input.trim()); setKey(input.trim()) }}>
-      <h3>Staff login</h3>
-      <div className="field"><label htmlFor="k">Admin key</label><input id="k" type="password" autoComplete="off" value={input} onChange={(e) => setInput(e.target.value)} /></div>
-      {err && <div className="note">{err}</div>}
-      <button className="btn btn-dark" type="submit">Enter</button>
-    </form></div></section>
+    <form className="al" onSubmit={async (e) => {
+      e.preventDefault(); setMsg('')
+      try {
+        const r = await apiRequest('/admin/login', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(entry) })
+        setKey(r.token); setEntry({ email: '', password: '' })
+      } catch (error) { setMsg(error.message) }
+    }}>
+      <style>{CSS}</style><h3>Surkanda Ropeway Admin</h3>
+      <input type="email" required placeholder="Email" value={entry.email} onChange={(e) => setEntry({ ...entry, email: e.target.value })} />
+      <input type="password" required placeholder="Password" value={entry.password} onChange={(e) => setEntry({ ...entry, password: e.target.value })} />
+      {msg && <div className="note">{msg}</div>}
+      <button className="btn btn-dark">Log in</button>
+    </form>
   )
 
   return (
-    <section className="section" style={{ paddingTop: 140 }}>
-      <div className="container">
-        <div className="admin-bar">
-          <h2 style={{ fontSize: '2rem' }}>Bookings</h2>
-          <div><button className="btn btn-line" onClick={load}>Refresh</button> <button className="btn btn-line" onClick={() => { sessionStorage.removeItem('sr_admin'); setKey('') }}>Log out</button></div>
-        </div>
-        <div className="admin-tabs">{TABS.map(([v, l]) => <button key={l} className={tab === v ? 'on' : ''} onClick={() => setTab(v)}>{l}</button>)}</div>
-        <div className="field" style={{ maxWidth: 360 }}><input placeholder="Search name / phone / email / booking ID / bill no" value={q} onChange={(e) => setQ(e.target.value)} /></div>
-        {msg && <div className="success">{msg}</div>}
-        {err && <div className="note" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}>{err}</div>}
-        {!rows ? <p>Loading…</p> : rows.length === 0 ? <p>No bookings here.</p> : (
-          <div className="admin-list">
-            {rows.map((r) => {
-              const failedMail = (r.emails || []).filter((m) => m.status !== 'sent').length
-              return (
-                <div className="panel admin-row" key={r.bookingId} style={{ padding: 22 }}>
-                  <div>
-                    <b>{r.bookingId}</b> <span className={`badge ${r.status}`}>{r.status.replace('_', ' ')}</span>
-                    <div style={{ fontSize: '.92rem', marginTop: 4 }}>{r.name} · {r.phone} · {r.email}</div>
-                    <div style={{ fontSize: '.85rem', color: 'var(--muted)' }}>Visit {r.visitDate.split('-').reverse().join('-')} · {r.quantity} ticket(s) · {rs(r.amount)}{r.ticket?.billNo ? ` · Bill ${r.ticket.billNo}` : ''}</div>
-                    {r.document?.reviewNote && <div style={{ fontSize: '.82rem' }}>Note: {r.document.reviewNote}</div>}
-                    {r.cancellation?.refundStatus && r.cancellation.refundStatus !== 'none' && <div style={{ fontSize: '.82rem' }}>Refund {rs(r.cancellation.refundAmount)}: <b>{r.cancellation.refundStatus}</b>{r.cancellation.refundError ? ` (${r.cancellation.refundError})` : ''}</div>}
-                    {failedMail > 0 && <div style={{ fontSize: '.82rem', color: '#a33' }}>⚠ {failedMail} email(s) not delivered — check Resend</div>}
-                  </div>
-                  <div className="admin-actions">
-                    {r.document?.originalName && <button className="btn btn-line" onClick={() => view(r.bookingId)}>View ID</button>}
-                    {['paid', 'verified', 'payment_pending', 'pending_verification'].includes(r.status) && <button className="btn btn-line" disabled={busyId === r.bookingId} onClick={() => cancel(r)}>Cancel</button>}
-                    {r.status === 'cancelled' && r.cancellation?.refundStatus === 'failed' && <button className="btn btn-dark" disabled={busyId === r.bookingId} onClick={() => act(r.bookingId, () => api.retryRefund(r.bookingId))}>Retry refund</button>}
-                  </div>
-                </div>
-              )
-            })}
+    <div className="ad"><style>{CSS}</style>
+      <aside><b>Surkanda Admin</b>
+        {PAGES.map((p) => <button key={p} className={p === page ? 'on' : ''} onClick={() => { setPage(p); setB(null); setMsg('') }}>{p}</button>)}
+        <button onClick={() => window.open('/verify', '_blank')}>Ticket verification</button>
+        <button onClick={() => { setKey(''); setStats(null); setRows([]); setB(null) }}>Log out</button>
+      </aside>
+      <main>
+        <h2>{page}</h2>
+        {msg && <div className="note" role="status">{msg}</div>}
+        {b ? (
+          <div className="panel">
+            <button className="btn btn-line" onClick={() => setB(null)}>Back</button>
+            <h3>{b.bookingId} {tag(b.status)}</h3>
+            <p>{b.name} · {b.phone} · {b.email}<br />Booked {new Date(b.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}<br />Visit {b.visitDate} {b.visitTime || '(no time slot)'} · {b.quantity} ticket(s), {b.usedCount || 0} used<br />{rs(b.amount)} · Payment {b.payment?.paymentId || 'none'} · Order {b.payment?.orderId || 'none'} · {b.payment?.method}</p>
+            {b.status === 'cancelled' && <p>Reason: {b.cancellation?.reason}<br />Refund {rs(b.cancellation?.refundAmount)}: {b.cancellation?.refundStatus} {b.cancellation?.refundId} {b.cancellation?.refundError}</p>}
+            {b.qr && <><img src={b.qr} alt="Ticket QR code" width="160" /><br /><button className="btn btn-line" disabled={busy} onClick={() => run(() => api.pdf(b.bookingId))}>Download ticket PDF</button></>}
+            {b.status !== 'cancelled' && b.status !== 'document_rejected' && <p><button className="btn btn-line" disabled={busy} onClick={() => cancel(false)}>Cancel booking</button> <button className="btn btn-dark" disabled={busy} onClick={() => cancel(true)}>Ropeway Not Operational – Full Refund</button></p>}
+            {b.cancellation?.refundStatus === 'failed' && <button className="btn btn-dark" disabled={busy} onClick={() => run(() => after(api.retryRefund(b.bookingId)))}>Retry refund</button>}
+            <h4>Emails</h4>
+            {(b.emails || []).map((m, i) => <p key={i}>{m.type} → {m.to}: {m.status} {m.error}</p>)}
           </div>
-        )}
-        <p style={{ fontSize: '.8rem', marginTop: 20 }}>Staff must compare the uploaded ID with the original at the counter.</p>
-      </div>
-    </section>
+        ) : <>
+          {page === 'Dashboard' && stats && <>
+            <div className="stats">{[['Total bookings', stats.total], ['Paid bookings', stats.paid], ["Today's", stats.todays], ['Upcoming', stats.upcoming], ['Cancelled', stats.cancelled], ['Tickets sold', stats.tickets], ['Revenue', rs(stats.revenue)], ['Refunded', rs(stats.refunds)]].map(([l, v]) => <div className="panel" key={l}>{l}<h3>{v}</h3></div>)}</div>
+            <h3>Sales by visit date</h3>
+            <div className="tw"><table><tbody>{stats.daily.map((d) => <tr key={d._id}><td>{d._id}</td><td>{d.tickets} tickets</td><td>{rs(d.amount)}</td></tr>)}</tbody></table></div>
+            <h3>Recent bookings</h3>
+          </>}
+          {page === 'Bookings' && <div className="panel filters">
+            {field('q', { placeholder: 'Name, mobile, email, Booking ID' })}
+            <select value={f.view} onChange={(e) => setF({ ...f, view: e.target.value, status: '' })}><option value="">All dates</option><option value="today">Today</option><option value="upcoming">Upcoming</option><option value="completed">Completed</option></select>
+            <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value, view: '' })}><option value="">Any status</option><option value="payment_pending">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select>
+            <label>Visit {field('visitDate', { type: 'date' })}</label>
+            <label>Booked {field('bookedOn', { type: 'date' })}</label>
+          </div>}
+          <div className="tw"><table>
+            <thead><tr>{['Booking ID', 'Customer', 'Mobile', 'Visit', 'Qty', 'Amount', 'Status', 'Refund', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{(page === 'Dashboard' ? rows.slice(0, 8) : rows).map((r) => <tr key={r.bookingId}><td>{r.bookingId}</td><td>{r.name}</td><td>{r.phone}</td><td>{r.visitDate} {r.visitTime}</td><td>{r.quantity}</td><td>{rs(r.amount)}</td><td>{tag(r.status)}</td><td>{r.cancellation?.refundStatus}</td><td><button className="btn btn-line" onClick={() => open(r.bookingId)}>View</button></td></tr>)}</tbody>
+          </table></div>
+          {!rows.length && <p>No bookings found.</p>}
+        </>}
+      </main>
+    </div>
   )
 }

@@ -163,7 +163,7 @@ export default function BookingStatus() {
         <div className="panel summary no-print">
           <h3>Booking summary</h3>
           <div className="row"><span>Guest</span><span>{b.name}</span></div>
-          <div className="row"><span>Visit date</span><span>{dmy(b.visitDate)}</span></div>
+          <div className="row"><span>Visit date</span><span>{dmy(b.visitDate)}{b.visitTime ? `, ${b.visitTime} IST` : ''}</span></div>
           <div className="row"><span>Tickets</span><span>{b.quantity}</span></div>
           <div className="row total"><span>Total</span><span>{rs(b.amount)}</span></div>
 

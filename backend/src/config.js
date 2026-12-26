@@ -8,6 +8,8 @@ export const config = {
   mongoUri: process.env.MONGODB_URI,
   frontendUrl: (process.env.FRONTEND_URL || 'http://localhost:5173').split(',')[0].trim().replace(/\/$/, ''),
   corsOrigins: (process.env.FRONTEND_URL || 'http://localhost:5173').split(',').map((s) => s.trim().replace(/\/$/, '')),
+  adminEmail: (process.env.ADMIN_EMAIL || '').trim().toLowerCase(),
+  adminPassword: process.env.ADMIN_PASSWORD || '',
   adminKey: process.env.ADMIN_API_KEY,
 
   razorpay: {
@@ -19,6 +21,9 @@ export const config = {
   emailFrom: process.env.EMAIL_FROM,
   contactTo: process.env.CONTACT_TO,
   staffEmail: process.env.STAFF_NOTIFY_EMAIL || process.env.CONTACT_TO,
+
+  ticketSecret: process.env.TICKET_SECRET || process.env.ADMIN_API_KEY,
+  slotMinutes: Math.max(15, num(process.env.SLOT_MINUTES, 60)),
 
   pricing: {
     pricePaise: num(process.env.TICKET_PRICE_PAISE, 22500), // per ticket, GST inclusive
@@ -48,7 +53,7 @@ export const config = {
 };
 
 export function assertProductionConfig() {
-  const required = ['MONGODB_URI', 'FRONTEND_URL', 'ADMIN_API_KEY', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RESEND_API_KEY', 'EMAIL_FROM'];
+  const required = ['MONGODB_URI', 'FRONTEND_URL', 'ADMIN_API_KEY', 'TICKET_SECRET', 'RAZORPAY_KEY_ID', 'RAZORPAY_KEY_SECRET', 'RESEND_API_KEY', 'EMAIL_FROM'];
   const missing = required.filter((k) => !process.env[k]);
   if (missing.length) throw new Error(`Missing environment variables: ${missing.join(', ')}`);
   if (config.adminKey && config.adminKey.length < 24) throw new Error('ADMIN_API_KEY must be at least 24 characters.');

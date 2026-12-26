@@ -10,6 +10,7 @@ import Visit from './pages/Visit.jsx'
 import Booking from './pages/Booking.jsx'
 import BookingStatus from './pages/BookingStatus.jsx'
 import Admin from './pages/Admin.jsx'
+import Verify from './pages/Verify.jsx'
 import Contact from './pages/Contact.jsx'
 import { Privacy, Refund } from './pages/Policies.jsx'
 
@@ -26,6 +27,7 @@ function NotFound() {
 export default function App() {
   return (
     <Routes>
+      <Route path="/admin" element={<Admin />} />
       <Route element={<Layout />}>
         <Route path="/" element={<Home />} />
         <Route path="/about" element={<About />} />
@@ -36,7 +38,7 @@ export default function App() {
         <Route path="/plan-your-visit" element={<Visit />} />
         <Route path="/book-tickets" element={<Booking />} />
         <Route path="/booking/:bookingId" element={<BookingStatus />} />
-        <Route path="/admin" element={<Admin />} />
+        <Route path="/verify" element={<Verify />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/privacy-policy" element={<Privacy />} />
         <Route path="/refund-policy" element={<Refund />} />

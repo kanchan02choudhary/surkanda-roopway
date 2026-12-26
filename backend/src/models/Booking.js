@@ -18,6 +18,9 @@ const bookingSchema = new mongoose.Schema({
   phone: { type: String, required: true },
   email: { type: String, required: true, lowercase: true, trim: true, index: true },
   visitDate: { type: String, required: true, index: true }, // YYYY-MM-DD (IST)
+  visitTime: String, // HH:mm IST; absent on old bookings
+  usedCount: { type: Number, default: 0 },
+  checkIns: [Date],
   quantity: { type: Number, required: true, min: 1, max: 20 },
   amount: { type: Number, required: true }, // paise, GST inclusive
   currency: { type: String, default: 'INR' },

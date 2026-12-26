@@ -7,6 +7,7 @@ import { config, assertProductionConfig } from './config.js';
 import contactRoutes from './routes/contact.js';
 import bookingRoutes from './routes/bookings.js';
 import adminRoutes from './routes/admin.js';
+import verifyRoutes from './routes/verify.js';
 import webhookRoutes from './routes/webhook.js';
 import { purgeOldDocuments } from './lib/cleanup.js';
 
@@ -30,6 +31,7 @@ app.get('/api/health', (_, res) => res.json({ status: 'ok', service: 'Surkanda R
 app.use('/api/contact', contactRoutes);
 app.use('/api/bookings', bookingRoutes);
 app.use('/api/admin', adminRoutes);
+app.use('/api/verify', verifyRoutes);
 app.use('/api', (_, res) => res.status(404).json({ message: 'Not found' }));
 
 // eslint-disable-next-line no-unused-vars

@@ -27,7 +27,17 @@ export const bookingApi = {
 // Staff calls: x-admin-api-key
 export function adminApi(key) {
   const h = { 'x-admin-api-key': key }
+  const get = (p) => apiRequest(`/admin${p}`, { headers: h })
   return {
+    stats: () => get('/stats'),
+    search: (params) => get(`/bookings?${new URLSearchParams(Object.entries(params).filter(([, v]) => v))}`),
+    detail: (id) => get(`/bookings/${id}`),
+    async pdf(id) {
+      const r = await fetch(`${API_BASE}/admin/bookings/${id}/ticket.pdf`, { headers: h })
+      if (!r.ok) throw new Error('Could not download ticket.')
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await r.blob()), download: `ticket-${id}.pdf` })
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000)
+    },
     list: (status, q) => apiRequest(`/admin/bookings?${new URLSearchParams({ ...(status ? { status } : {}), ...(q ? { q } : {}) })}`, { headers: h }),
     cancel: (id, reason, refundPercent) => apiRequest(`/admin/bookings/${id}/cancel`, json('POST', { reason, ...(refundPercent !== undefined ? { refundPercent } : {}) }, h)),
     retryRefund: (id) => apiRequest(`/admin/bookings/${id}/retry-refund`, json('POST', {}, h)),

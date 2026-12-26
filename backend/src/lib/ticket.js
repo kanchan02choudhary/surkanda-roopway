@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { config } from '../config.js';
 import { computeBreakdown, rupees } from './pricing.js';
+import { ticketCode } from './verify.js';
 import { billDateTime, displayDate } from './time.js';
 
 const W = 40; // characters per line (80 mm thermal-style bill)
@@ -30,6 +31,7 @@ export function receiptLines(t) {
   L.push(line(`Booking: ${t.bookingId}`));
   L.push(line(`Guest  : ${t.guest}`));
   L.push(line(`Visit Date: ${displayDate(t.visitDate)}`, { bold: true }));
+  if (t.visitTime) L.push(line(`Visit Time: ${t.visitTime} IST`, { bold: true }));
   L.push(dash());
   L.push(line(`${pad('Sl', 2)} ${pad(`Item${c.hsn ? '/HSN' : ''}`, 12)}${lpad('Qty', 3)}${lpad('Rate', 8)}${lpad('GST%', 5)}${lpad('Amount', 9)}`));
   L.push(dash());
@@ -59,13 +61,14 @@ export async function buildTicket(booking) {
     billDate: billDateTime(new Date(issued)),
     issuedAt: new Date(issued).toISOString(),
     visitDate: booking.visitDate,
+    visitTime: booking.visitTime,
     guest: booking.name,
     quantity: booking.quantity,
     paymentId: booking.payment?.paymentId,
     breakdown: b,
   };
   t.lines = receiptLines(t);
-  t.qrPayload = `SDRP|${t.billNo}|${t.bookingId}|${t.visitDate}|${t.quantity}`;
+  t.qrPayload = `${config.frontendUrl}/verify?c=${ticketCode(t.bookingId)}`;
   t.qrDataUrl = await QRCode.toDataURL(t.qrPayload, { margin: 1, width: 220, errorCorrectionLevel: 'M' });
   return t;
 }

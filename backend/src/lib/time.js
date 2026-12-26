@@ -20,3 +20,11 @@ export const billDateTime = (d = new Date()) => { const x = istParts(d); return 
 export const displayDate = (iso) => { const [y, m, d] = iso.split('-'); return `${d}-${m}-${y}`; };
 // Start of the visit day (00:00 IST) as a UTC Date
 export const visitDayStart = (iso) => new Date(`${iso}T00:00:00+05:30`);
+
+// Entry slots between 10:00 and 17:00 IST
+export function slots(minutes) {
+  const f = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const out = [];
+  for (let m = 600; m + minutes <= 1020; m += minutes) out.push(f(m));
+  return out;
+}

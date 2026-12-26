@@ -11,7 +11,7 @@ const fallbackCfg = { pricePaise: SITE.price * 100, gstPercent: 5, maxQty: 9, it
 export default function Booking() {
   const nav = useNavigate()
   const [cfg, setCfg] = useState(fallbackCfg)
-  const [f, setF] = useState({ name: '', phone: '', email: '', date: istToday(), qty: 1 })
+  const [f, setF] = useState({ name: '', phone: '', email: '', date: istToday(), qty: 1, time: '' })
   const [file, setFile] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
@@ -33,13 +33,14 @@ export default function Booking() {
     if (!/^[6-9]\d{9}$/.test(f.phone.trim())) return setErr('Please enter a valid 10-digit mobile number.')
     if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setErr('Please enter a valid email — all updates and your ticket come here.')
     if (f.date < istToday()) return setErr('Please choose today or a future date.')
+    if (!f.time) return setErr('Please choose a time slot.')
     if (!file) return setErr('Please upload a valid photo ID document.')
     if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) return setErr('ID document must be PDF, JPG or PNG and up to 5 MB.')
     setBusy(true)
     try {
       const body = new FormData()
       body.append('name', f.name.trim()); body.append('phone', f.phone.trim()); body.append('email', f.email.trim())
-      body.append('visitDate', f.date); body.append('quantity', f.qty); body.append('idDocument', file)
+      body.append('visitDate', f.date); body.append('visitTime', f.time); body.append('quantity', f.qty); body.append('idDocument', file)
       const r = await bookingApi.create(body)
       nav(`/booking/${r.bookingId}?t=${r.accessToken}&new=1`, { state: { payment: r.payment } })
     } catch (error) { setErr(error.message); setBusy(false) }
@@ -70,6 +71,7 @@ export default function Booking() {
                 <div className="field"><label htmlFor="d"><FiCalendar style={{ verticalAlign: '-2px' }} /> Visit date</label><input id="d" type="date" min={istToday()} max={cfg.maxDate} value={f.date} onChange={set('date')} /></div>
                 <div className="field"><label htmlFor="q">Number of tickets</label><select id="q" value={f.qty} onChange={set('qty')}>{Array.from({ length: cfg.maxQty }, (_, i) => i + 1).map((n) => <option key={n} value={n}>{n} Ticket{n > 1 ? 's' : ''}</option>)}</select></div>
               </div>
+              <div className="field"><label htmlFor="t">Time slot (IST)</label><select id="t" value={f.time} onChange={set('time')}><option value="">Select a time</option>{(cfg.slots || []).map((s) => <option key={s} value={s}>{s}</option>)}</select></div>
               <div className="field"><label htmlFor="idDocument"><FiUpload style={{ verticalAlign: '-2px' }} /> Photo ID document (PDF/JPG/PNG, max 5 MB)</label><input id="idDocument" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required onChange={(e) => setFile(e.target.files?.[0] || null)} /><small>Aadhaar / Driving licence / Passport / Voter ID. Used only for entry verification and deleted after your visit.</small></div>
               <button className="btn btn-primary" type="submit" disabled={busy} style={{ width: '100%', justifyContent: 'center', opacity: busy ? .65 : 1 }}>{busy ? 'Submitting…' : 'Book & Pay'}</button>
               <small style={{ display: 'block', marginTop: 10, color: 'var(--muted)' }}>Razorpay checkout opens right after you submit.</small>
@@ -88,7 +90,7 @@ export default function Booking() {
                 <li><FiCheck /> Two-way ropeway ride included</li>
                 <li><FiCheck /> Valid for the selected date only</li>
                 <li><FiCheck /> Secure payment with instant e-ticket</li>
-                <li><FiCheck /> Cancel online: free before payment; refund as per <a href="/refund-policy" style={{ textDecoration: 'underline' }}>policy</a> after</li>
+                <li><FiCheck /> Cancellations are handled by our team</li>
               </ul>
             </div>
             <form className="panel" onSubmit={findBooking} style={{ marginTop: 24, padding: 28 }}>

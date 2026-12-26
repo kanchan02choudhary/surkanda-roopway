@@ -4,8 +4,21 @@ import Booking from '../models/Booking.js';
 
 const same = (a, b) => { const x = Buffer.from(String(a || '')); const y = Buffer.from(String(b || '')); return x.length === y.length && x.length > 0 && crypto.timingSafeEqual(x, y); };
 
+const sign = (exp) => crypto.createHmac('sha256', `${config.adminKey}:${config.adminPassword}`).update(`admin:${exp}`).digest('hex');
+const validSession = (t) => { const [exp, sig] = String(t || '').split('.'); return Number(exp) > Date.now() && same(sig, sign(exp)); };
+
+/** Email + password -> 8 hour session token. */
+export function login(req, res) {
+  const { email, password } = req.body || {};
+  const ok = config.adminKey && config.adminEmail && config.adminPassword.length >= 10
+    && same(String(email || '').trim().toLowerCase(), config.adminEmail) && same(password, config.adminPassword);
+  if (!ok) return res.status(401).json({ message: 'Wrong email or password.' });
+  const exp = Date.now() + 8 * 3600 * 1000;
+  res.json({ token: `${exp}.${sign(exp)}` });
+}
+
 export function requireAdmin(req, res, next) {
-  if (!config.adminKey || !same(req.headers['x-admin-api-key'], config.adminKey)) return res.status(401).json({ message: 'Unauthorized' });
+  if (!config.adminKey || !(same(req.headers['x-admin-api-key'], config.adminKey) || validSession(req.headers['x-admin-api-key']))) return res.status(401).json({ message: 'Unauthorized' });
   next();
 }
 

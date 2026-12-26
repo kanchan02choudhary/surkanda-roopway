@@ -7,12 +7,11 @@ import IdDocument from '../models/IdDocument.js';
 import { config } from '../config.js';
 import { upload, hasValidFileSignature } from '../middleware/upload.js';
 import { loadBooking } from '../middleware/auth.js';
-import { addDaysISO, istParts, todayIST } from '../lib/time.js';
-import { computeBreakdown, rupees } from '../lib/pricing.js';
+import { addDaysISO, istParts, slots, todayIST } from '../lib/time.js';
+import { computeBreakdown } from '../lib/pricing.js';
 import { mails } from '../lib/mailer.js';
 import { buildTicket, ticketPdf } from '../lib/ticket.js';
 import { ensureTicket, finalizePayment, gateway, verifyCheckoutSignature } from '../lib/payments.js';
-import { cancelBooking, cancellationPolicy } from '../lib/cancellation.js';
 
 const router = Router();
 const createLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false, message: { message: 'Too many booking attempts. Please try again later.' } });
@@ -23,6 +22,7 @@ const input = z.object({
   phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number.'),
   email: z.string().trim().email('Enter a valid email.'),
   visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visit date.'),
+  visitTime: z.string().refine((v) => slots(config.slotMinutes).includes(v), 'Choose a time slot between 10 AM and 5 PM.'),
   quantity: z.coerce.number().int().min(1).max(config.pricing.maxQty),
 });
 
@@ -31,13 +31,12 @@ const newBookingId = () => { const p = istParts(); return `SR${String(p.y).slice
 
 async function present(b) {
   const out = {
-    bookingId: b.bookingId, name: b.name, email: maskEmail(b.email), visitDate: b.visitDate, quantity: b.quantity,
+    bookingId: b.bookingId, name: b.name, email: maskEmail(b.email), visitDate: b.visitDate, visitTime: b.visitTime, quantity: b.quantity,
     amount: b.amount, status: PAYABLE.includes(b.status) ? STATUS.PAYMENT_PENDING : b.status, createdAt: b.createdAt,
     breakdown: computeBreakdown(b.quantity),
     document: { originalName: b.document?.originalName },
     paymentFailure: PAYABLE.includes(b.status) ? b.payment?.failureReason : undefined,
     cancellation: b.status === STATUS.CANCELLED ? b.cancellation : undefined,
-    policy: b.status === STATUS.CANCELLED ? undefined : cancellationPolicy(b),
   };
   if (b.status === STATUS.PAID) {
     const t = await buildTicket(b);
@@ -76,6 +75,7 @@ async function getOrder(b) {
 router.get('/config', (_, res) => {
   const p = config.pricing; const c = config.cancellation;
   res.json({
+    slots: slots(config.slotMinutes),
     pricePaise: p.pricePaise, gstPercent: p.gstPercent, maxQty: p.maxQty, itemName: p.itemName, maxAdvanceDays: p.maxAdvanceDays,
     breakdownPerTicket: computeBreakdown(1), today: todayIST(), maxDate: addDaysISO(todayIST(), p.maxAdvanceDays),
     cancellation: { cutoffHours: c.cutoffHours, refundPercent: c.refundPercent },
@@ -95,11 +95,13 @@ router.post('/', createLimiter, upload.single('idDocument'), async (req, res, ne
     const today = todayIST();
     if (data.visitDate < today) return res.status(400).json({ message: 'Visit date cannot be in the past.' });
     if (data.visitDate > addDaysISO(today, config.pricing.maxAdvanceDays)) return res.status(400).json({ message: `Bookings open only ${config.pricing.maxAdvanceDays} days in advance.` });
+    const now = istParts();
+    if (data.visitDate === today && data.visitTime <= `${now.hh}:${now.mm}`) return res.status(400).json({ message: 'That time slot has already started. Choose a later one.' });
     if (!req.file) return res.status(400).json({ message: 'Please upload a valid ID document (PDF, JPG or PNG, max 5 MB).' });
     if (!hasValidFileSignature(req.file)) return res.status(400).json({ message: 'The uploaded file is not a valid PDF, JPG or PNG.' });
 
     // Same details + same file = same submission (double click / resubmit).
-    const submissionKey = crypto.createHash('sha256').update(JSON.stringify([data.name, data.phone, data.email.toLowerCase(), data.visitDate, data.quantity])).update(req.file.buffer).digest('hex');
+    const submissionKey = crypto.createHash('sha256').update(JSON.stringify([data.name, data.phone, data.email.toLowerCase(), data.visitDate, data.visitTime, data.quantity])).update(req.file.buffer).digest('hex');
     const findDuplicate = () => Booking.findOne({ submissionKey }).select('+accessToken');
     const dup = await findDuplicate();
     if (dup) {
@@ -191,15 +193,6 @@ router.post('/:bookingId/verify-payment', loadBooking, async (req, res, next) =>
       message: r.emailSent === false ? 'Payment verified. Your ticket is ready below; the email is delayed — you can download it from this page.' : 'Payment verified. Your e-ticket has been emailed.',
       bookingId: b.bookingId, emailSent: r.emailSent ?? Boolean(r.booking.ticketSentAt),
     });
-  } catch (e) { next(e); }
-});
-
-// 3) Cancel (free before payment, policy-based refund after payment)
-router.post('/:bookingId/cancel', loadBooking, async (req, res, next) => {
-  try {
-    const { reason } = z.object({ reason: z.string().trim().max(300).optional() }).parse(req.body || {});
-    const b = await cancelBooking(req.booking.bookingId, { by: 'customer', reason });
-    res.json({ message: b.cancellation.refundAmount > 0 ? `Booking cancelled. Refund of ₹${rupees(b.cancellation.refundAmount)} has been initiated.` : 'Booking cancelled.', status: b.status, cancellation: b.cancellation });
   } catch (e) { next(e); }
 });
 
