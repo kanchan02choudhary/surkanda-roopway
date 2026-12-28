@@ -1,0 +1,5 @@
+User-agent: *
+Disallow: /admin
+Disallow: /verify
+Disallow: /booking/
+Sitemap: https://surkandadeviropeway.com/sitemap.xml

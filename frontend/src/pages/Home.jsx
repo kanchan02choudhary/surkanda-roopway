@@ -60,7 +60,7 @@ export default function Home() {
           <Reveal className="media">
             <div className="frame tall">
               <img src={IMG('temple-side')} alt="Surkanda Devi shrine" loading="lazy" />
-              <div className="tag"><b>Sirkhanda</b>to Surkanda</div>
+              <div className="tag"><b>Surkhanda Devi</b>to Surkanda</div>
             </div>
           </Reveal>
           <Reveal delay={120} className="copy">
@@ -68,7 +68,7 @@ export default function Home() {
             <h2>Where the Goddess’s head fell</h2>
             <p>When Sati gave up her life at her father’s yajna, grief-stricken Lord Shiva carried her body across the heavens. Lord Vishnu’s Sudarshan Chakra divided it, and wherever the parts fell, a Shakti Peeth was born.</p>
             <div className="legend-teaser">
-              <div><b>The head (sir) of Sati</b> fell on this peak, so it was called <b>Sirkhanda</b>, later <b>Surkanda</b>.</div>
+              <div><b>The head (sir) of Sati</b> fell on this peak, so it was called <b>Surkhanda Devi</b>, later <b>Surkanda</b>.</div>
               <div><b>Lord Indra</b> is believed to have prayed here to regain his lost kingdom.</div>
               <div><b>Rautela leaves</b> are given as prasad, believed to carry healing powers.</div>
             </div>

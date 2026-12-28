@@ -91,6 +91,8 @@ export function Footer() {
             <ul>
               <li><Link to="/privacy-policy">Privacy Policy</Link></li>
               <li><Link to="/refund-policy">Refund Policy</Link></li>
+              <li><Link to="/blog">Blog</Link></li>
+              <li><Link to="/faq">FAQ</Link></li>
             </ul>
             <p style={{ marginTop: 22 }}>GSTIN: {SITE.gstin}</p>
           </div>

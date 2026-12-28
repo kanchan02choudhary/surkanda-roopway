@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import ContentEditor from './ContentEditor.jsx'
 import { adminApi, apiRequest } from '../lib/api.js'
 
 const rs = (p = 0) => `₹${(p / 100).toFixed(2)}`
@@ -29,8 +30,9 @@ const CSS = `
 .al input{width:100%;height:44px;padding:0 12px;margin-bottom:12px;border:1px solid #cbd5d1;border-radius:8px}
 .al button{width:100%;justify-content:center}
 `
+const EXTRA = `.ad aside>*{position:relative}.ad textarea{width:100%;padding:10px;margin:10px 0;border:1px solid #cbd5d1;border-radius:8px;font:inherit}.ad tbody tr:hover{background:#f1f6f4}.ad .stats .panel{border-top:4px solid #e3a81f}.ad h2{border-bottom:1px solid #dde5e2;padding-bottom:12px}@media(max-width:600px){.ad aside{display:flex;flex-wrap:wrap;gap:4px;padding:10px}.ad aside b{width:100%}.ad aside button{width:auto}.ad main{padding:12px}}`
 const tag = (s = '') => <span className={`tag ${s}`}>{s.replace(/_/g, ' ')}</span>
-const PAGES = ['Dashboard', 'Bookings', 'Cancellations & Refunds']
+const PAGES = ['Dashboard', 'Bookings', 'Cancellations & Refunds', 'Blog', 'FAQ']
 
 export default function Admin() {
   const [key, setKey] = useState('')
@@ -79,7 +81,7 @@ export default function Admin() {
   )
 
   return (
-    <div className="ad"><style>{CSS}</style>
+    <div className="ad"><style>{CSS + EXTRA}</style>
       <aside><b>Surkanda Admin</b>
         {PAGES.map((p) => <button key={p} className={p === page ? 'on' : ''} onClick={() => { setPage(p); setB(null); setMsg('') }}>{p}</button>)}
         <button onClick={() => window.open('/verify', '_blank')}>Ticket verification</button>
@@ -88,7 +90,7 @@ export default function Admin() {
       <main>
         <h2>{page}</h2>
         {msg && <div className="note" role="status">{msg}</div>}
-        {b ? (
+        {page === 'Blog' || page === 'FAQ' ? <ContentEditor kind={page.toLowerCase()} token={key} /> : b ? (
           <div className="panel">
             <button className="btn btn-line" onClick={() => setB(null)}>Back</button>
             <h3>{b.bookingId} {tag(b.status)}</h3>

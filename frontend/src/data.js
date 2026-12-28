@@ -3,7 +3,7 @@ export const SITE = {
   company: 'Surkanda Devi Ropeway Project Pvt. Ltd.',
   phone: '+91 70607 06045',
   phoneRaw: '917060706045',
-  email: 'info@surkandadevi.com',
+  email: 'surkanda.ropeway@gmail.com',
   address: 'Kaddukhal, Dhanaulti, Tehri Garhwal, Uttarakhand – 249145',
   hours: '7:00 AM – 5:00 PM',
   gstin: '05AASCS5830P1ZL',
@@ -50,7 +50,7 @@ export const FAQS = [
   { q: 'What should I carry?', a: 'Please carry a valid photo ID and show your e-ticket (on your phone or printed) at the counter.' },
   { q: 'What are the operating hours?', a: 'Summer (Apr–Oct): 7:00 AM – 6:00 PM. Winter (Nov–Mar): 8:00 AM – 5:00 PM. Timings may change with weather conditions.' },
   { q: 'Is the ropeway suitable for senior citizens and children?', a: 'Yes. The ropeway is designed for all age groups and makes the temple accessible to elderly and differently-abled pilgrims.' },
-  { q: 'Why is Surkanda Devi called a Shakti Peeth?', a: 'According to tradition, the head (sir) of Goddess Sati fell on this hill, which is why it was first called Sirkhanda and later Surkanda. It is counted among the 51 Shakti Peethas.' },
+  { q: 'Why is Surkanda Devi called a Shakti Peeth?', a: 'According to tradition, the head (sir) of Goddess Sati fell on this hill, which is why it was first called Surkhanda Devi and later Surkanda. It is counted among the 51 Shakti Peethas.' },
   { q: 'What is the best time to visit Surkanda Devi?', a: 'March to June and September to November offer clear skies and pleasant weather. Visit around Ganga Dussehra or Navratri for the fairs, and in winter (Dec–Feb) for snow, with warm clothing.' },
   { q: 'What prasad is given at the temple?', a: 'Devotees traditionally receive leaves of the Rautela plant as prasad, which are believed to carry healing properties and bring good fortune.' },
   { q: 'What else can I visit nearby?', a: 'Dhanaulti Eco Park, Kanatal, Chamba, Mussoorie and the Tehri Lake are all within easy reach, and the Shakti Peeth temples of Kunjapuri and Chandrabadani make a perfect pilgrimage circuit.' },
@@ -80,7 +80,7 @@ export const LEGEND = [
   { n: '01', title: 'The Yajna of King Daksha', text: 'Sati, daughter of King Daksha, married Lord Shiva against her father’s wishes. When Daksha held a grand yajna and did not invite Shiva, Sati went anyway and could not bear the insult to her husband.' },
   { n: '02', title: 'The Sacrifice of Sati', text: 'Unable to bear the disrespect, Sati gave up her life in the sacred fire. Heartbroken and furious, Lord Shiva lifted her body and began the cosmic dance of destruction, the Tandav.' },
   { n: '03', title: 'The Chakra of Vishnu', text: 'To calm Shiva and save the universe, Lord Vishnu released his Sudarshan Chakra, which divided Sati’s body into parts. Wherever they fell, a Shakti Peeth was born.' },
-  { n: '04', title: 'Where the Head Fell', text: 'On this very ridge at 2,756 metres, the head of Sati is said to have fallen. The hill became known as Sirkhanda, and over time, Surkanda, the abode of the Goddess.' },
+  { n: '04', title: 'Where the Head Fell', text: 'On this very ridge at 2,756 metres, the head of Sati is said to have fallen. The hill became known as Surkhanda Devi, and over time, Surkanda, the abode of the Goddess.' },
 ]
 
 export const FESTIVALS = [

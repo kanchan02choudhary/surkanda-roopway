@@ -6,6 +6,7 @@ import IdDocument from '../models/IdDocument.js';
 import { login, requireAdmin } from '../middleware/auth.js';
 import { buildTicket, ticketPdf } from '../lib/ticket.js';
 import { todayIST } from '../lib/time.js';
+import { adminContent } from './content.js';
 import { mails } from '../lib/mailer.js';
 import { cancelBooking, startRefund } from '../lib/cancellation.js';
 
@@ -13,6 +14,7 @@ const router = Router();
 router.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: true, legacyHeaders: false }));
 router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, message: { message: 'Too many attempts. Try again later.' } }), login);
 router.use(requireAdmin);
+router.use('/content', adminContent);
 
 const LIST_FIELDS = 'visitTime usedCount bookingId name phone email visitDate quantity amount status document.originalName document.reviewStatus document.reviewNote document.submittedAt payment.paymentId payment.paidAt ticket.billNo cancellation emails createdAt';
 

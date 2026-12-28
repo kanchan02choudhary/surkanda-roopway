@@ -51,7 +51,7 @@ export default function About() {
           <Reveal delay={120} className="copy">
             <span className="eyebrow">Temple significance</span>
             <h2>One of the 51 Shakti Peethas</h2>
-            <p>Surkanda Devi is dedicated to Goddess Parvati in her form as Sati. According to tradition, this is where Sati’s head fell, which is why the hill is known as Sirkhanda and later Surkanda.</p>
+            <p>Surkanda Devi is dedicated to Goddess Parvati in her form as Sati. According to tradition, this is where Sati’s head fell, which is why the hill is known as Surkhanda Devi and later Surkanda.</p>
             <p>Devotees come with prayers for health, success and peace, and carry home Rautela leaves as prasad. Our mission is simple: to make this sacred darshan comfortable, safe and possible for everyone, from the youngest child to the oldest pilgrim.</p>
             <ul className="ticks">
               <li><FiCheckCircle /> Ganga Dussehra is celebrated here on a grand scale</li>

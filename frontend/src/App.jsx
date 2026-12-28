@@ -11,6 +11,7 @@ import Booking from './pages/Booking.jsx'
 import BookingStatus from './pages/BookingStatus.jsx'
 import Admin from './pages/Admin.jsx'
 import Verify from './pages/Verify.jsx'
+import { Blog, FaqPage } from './pages/Content.jsx'
 import Contact from './pages/Contact.jsx'
 import { Privacy, Refund } from './pages/Policies.jsx'
 
@@ -39,6 +40,9 @@ export default function App() {
         <Route path="/book-tickets" element={<Booking />} />
         <Route path="/booking/:bookingId" element={<BookingStatus />} />
         <Route path="/verify" element={<Verify />} />
+        <Route path="/blog" element={<Blog />} />
+        <Route path="/blog/:id" element={<Blog />} />
+        <Route path="/faq" element={<FaqPage />} />
         <Route path="/contact" element={<Contact />} />
         <Route path="/privacy-policy" element={<Privacy />} />
         <Route path="/refund-policy" element={<Refund />} />
