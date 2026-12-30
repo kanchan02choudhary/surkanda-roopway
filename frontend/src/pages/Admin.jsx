@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import BookingControl from './BookingControl.jsx'
+import { slotLabel } from '../lib/slots.js'
 import ContentEditor from './ContentEditor.jsx'
 import { adminApi, apiRequest } from '../lib/api.js'
 
@@ -32,7 +34,7 @@ const CSS = `
 `
 const EXTRA = `.ad aside>*{position:relative}.ad textarea{width:100%;padding:10px;margin:10px 0;border:1px solid #cbd5d1;border-radius:8px;font:inherit}.ad tbody tr:hover{background:#f1f6f4}.ad .stats .panel{border-top:4px solid #e3a81f}.ad h2{border-bottom:1px solid #dde5e2;padding-bottom:12px}@media(max-width:600px){.ad aside{display:flex;flex-wrap:wrap;gap:4px;padding:10px}.ad aside b{width:100%}.ad aside button{width:auto}.ad main{padding:12px}}`
 const tag = (s = '') => <span className={`tag ${s}`}>{s.replace(/_/g, ' ')}</span>
-const PAGES = ['Dashboard', 'Bookings', 'Cancellations & Refunds', 'Blog', 'FAQ']
+const PAGES = ['Dashboard', 'Bookings', 'Cancellations & Refunds', 'Booking Control', 'Blog', 'FAQ']
 
 export default function Admin() {
   const [key, setKey] = useState('')
@@ -90,11 +92,11 @@ export default function Admin() {
       <main>
         <h2>{page}</h2>
         {msg && <div className="note" role="status">{msg}</div>}
-        {page === 'Blog' || page === 'FAQ' ? <ContentEditor kind={page.toLowerCase()} token={key} /> : b ? (
+        {page === 'Booking Control' ? <BookingControl token={key} /> : page === 'Blog' || page === 'FAQ' ? <ContentEditor kind={page.toLowerCase()} token={key} /> : b ? (
           <div className="panel">
             <button className="btn btn-line" onClick={() => setB(null)}>Back</button>
             <h3>{b.bookingId} {tag(b.status)}</h3>
-            <p>{b.name} · {b.phone} · {b.email}<br />Booked {new Date(b.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}<br />Visit {b.visitDate} {b.visitTime || '(no time slot)'} · {b.quantity} ticket(s), {b.usedCount || 0} used<br />{rs(b.amount)} · Payment {b.payment?.paymentId || 'none'} · Order {b.payment?.orderId || 'none'} · {b.payment?.method}</p>
+            <p>{b.name} · {b.phone} · {b.email}<br />Booked {new Date(b.createdAt).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })}<br />Visit {b.visitDate} {b.visitTime ? slotLabel(b.visitTime) : '(no time slot)'} · {b.quantity} ticket(s), {b.usedCount || 0} used<br />{rs(b.amount)} · Payment {b.payment?.paymentId || 'none'} · Order {b.payment?.orderId || 'none'} · {b.payment?.method}</p>
             {b.status === 'cancelled' && <p>Reason: {b.cancellation?.reason}<br />Refund {rs(b.cancellation?.refundAmount)}: {b.cancellation?.refundStatus} {b.cancellation?.refundId} {b.cancellation?.refundError}</p>}
             {b.qr && <><img src={b.qr} alt="Ticket QR code" width="160" /><br /><button className="btn btn-line" disabled={busy} onClick={() => run(() => api.pdf(b.bookingId))}>Download ticket PDF</button></>}
             {b.status !== 'cancelled' && b.status !== 'document_rejected' && <p><button className="btn btn-line" disabled={busy} onClick={() => cancel(false)}>Cancel booking</button> <button className="btn btn-dark" disabled={busy} onClick={() => cancel(true)}>Ropeway Not Operational – Full Refund</button></p>}
@@ -111,14 +113,15 @@ export default function Admin() {
           </>}
           {page === 'Bookings' && <div className="panel filters">
             {field('q', { placeholder: 'Name, mobile, email, Booking ID' })}
-            <select value={f.view} onChange={(e) => setF({ ...f, view: e.target.value, status: '' })}><option value="">All dates</option><option value="today">Today</option><option value="upcoming">Upcoming</option><option value="completed">Completed</option></select>
-            <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value, view: '' })}><option value="">Any status</option><option value="payment_pending">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select>
-            <label>Visit {field('visitDate', { type: 'date' })}</label>
+            <select value={f.view} onChange={(e) => setF({ ...f, view: e.target.value, visitDate: '' })}><option value="">All Bookings</option><option value="today">Today's Bookings</option><option value="tomorrow">Tomorrow's Bookings</option><option value="date">Select Specific Date</option><option value="upcoming">Upcoming</option><option value="completed">Completed</option></select>
+            <select value={f.status} onChange={(e) => setF({ ...f, status: e.target.value })}><option value="">Any status</option><option value="payment_pending">Unpaid</option><option value="paid">Paid</option><option value="cancelled">Cancelled</option></select>
+            {f.view === 'date' && <label>Visit date {field('visitDate', { type: 'date' })}</label>}
             <label>Booked {field('bookedOn', { type: 'date' })}</label>
           </div>}
+          {page === 'Bookings' && <p><b>{rows.length}</b> booking(s)</p>}
           <div className="tw"><table>
-            <thead><tr>{['Booking ID', 'Customer', 'Mobile', 'Visit', 'Qty', 'Amount', 'Status', 'Refund', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead>
-            <tbody>{(page === 'Dashboard' ? rows.slice(0, 8) : rows).map((r) => <tr key={r.bookingId}><td>{r.bookingId}</td><td>{r.name}</td><td>{r.phone}</td><td>{r.visitDate} {r.visitTime}</td><td>{r.quantity}</td><td>{rs(r.amount)}</td><td>{tag(r.status)}</td><td>{r.cancellation?.refundStatus}</td><td><button className="btn btn-line" onClick={() => open(r.bookingId)}>View</button></td></tr>)}</tbody>
+            <thead><tr>{['Booking ID', 'Customer', 'Mobile', 'Visit date', 'Time slot', 'Qty', 'Amount', 'Status', 'Refund', ''].map((h) => <th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{(page === 'Dashboard' ? rows.slice(0, 8) : rows).map((r) => <tr key={r.bookingId}><td>{r.bookingId}</td><td>{r.name}</td><td>{r.phone}</td><td>{r.visitDate}</td><td>{r.visitTime ? slotLabel(r.visitTime) : '-'}</td><td>{r.quantity}</td><td>{rs(r.amount)}</td><td>{tag(r.status)}</td><td>{r.cancellation?.refundStatus}</td><td><button className="btn btn-line" onClick={() => open(r.bookingId)}>View</button></td></tr>)}</tbody>
           </table></div>
           {!rows.length && <p>No bookings found.</p>}
         </>}

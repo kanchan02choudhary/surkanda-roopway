@@ -13,6 +13,7 @@ import { mails } from '../lib/mailer.js';
 import { buildTicket, ticketPdf } from '../lib/ticket.js';
 import { ensureTicket, finalizePayment, gateway, verifyCheckoutSignature } from '../lib/payments.js';
 
+import { getStatus, requireOpen } from '../lib/bookingStatus.js';
 const router = Router();
 const createLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 12, standardHeaders: true, legacyHeaders: false, message: { message: 'Too many booking attempts. Please try again later.' } });
 const linkLimiter = rateLimit({ windowMs: 60 * 60 * 1000, limit: 5, standardHeaders: true, legacyHeaders: false, message: { message: 'Too many requests. Please try again later.' } });
@@ -22,7 +23,8 @@ const input = z.object({
   phone: z.string().trim().regex(/^[6-9]\d{9}$/, 'Enter a valid 10-digit mobile number.'),
   email: z.string().trim().email('Enter a valid email.'),
   visitDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Invalid visit date.'),
-  visitTime: z.string().refine((v) => slots(config.slotMinutes).includes(v), 'Choose a time slot between 10 AM and 5 PM.'),
+  visitTime: z.string().refine((v) => slots().includes(v), 'Choose one of the six time slots.'),
+  agreed: z.literal('true', { errorMap: () => ({ message: 'Please accept the booking rules.' }) }),
   quantity: z.coerce.number().int().min(1).max(config.pricing.maxQty),
 });
 
@@ -72,10 +74,11 @@ async function getOrder(b) {
   const err = new Error('Booking changed. Please refresh.'); err.status = 409; throw err;
 }
 
-router.get('/config', (_, res) => {
+router.get('/config', async (_, res, next) => {
+  let status; try { status = await getStatus(); } catch (e) { return next(e); }
   const p = config.pricing; const c = config.cancellation;
   res.json({
-    slots: slots(config.slotMinutes),
+    ...status, slots: slots(),
     pricePaise: p.pricePaise, gstPercent: p.gstPercent, maxQty: p.maxQty, itemName: p.itemName, maxAdvanceDays: p.maxAdvanceDays,
     breakdownPerTicket: computeBreakdown(1), today: todayIST(), maxDate: addDaysISO(todayIST(), p.maxAdvanceDays),
     cancellation: { cutoffHours: c.cutoffHours, refundPercent: c.refundPercent },
@@ -89,7 +92,7 @@ const respondCreated = async (res, b, accessToken, code) => {
   res.status(code).json({ bookingId: b.bookingId, accessToken, payment, message: payment ? 'Booking submitted. Please complete the payment.' : 'Booking submitted. Open your booking to pay.' });
 };
 
-router.post('/', createLimiter, upload.single('idDocument'), async (req, res, next) => {
+router.post('/', createLimiter, requireOpen, upload.single('idDocument'), async (req, res, next) => {
   try {
     const data = input.parse(req.body);
     const today = todayIST();
@@ -163,7 +166,7 @@ router.put('/:bookingId/document', loadBooking, upload.single('idDocument'), asy
 });
 
 // 2) Pay / retry payment. No admin approval required.
-router.post('/:bookingId/pay', loadBooking, async (req, res, next) => {
+router.post('/:bookingId/pay', requireOpen, loadBooking, async (req, res, next) => {
   try {
     const b = req.booking;
     if (b.status === STATUS.PAID) return res.status(409).json({ message: 'This booking is already paid.' });

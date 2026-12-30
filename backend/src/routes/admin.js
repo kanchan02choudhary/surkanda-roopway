@@ -6,6 +6,7 @@ import IdDocument from '../models/IdDocument.js';
 import { login, requireAdmin } from '../middleware/auth.js';
 import { buildTicket, ticketPdf } from '../lib/ticket.js';
 import { todayIST } from '../lib/time.js';
+import { getStatus, Setting } from '../lib/bookingStatus.js';
 import { adminContent } from './content.js';
 import { mails } from '../lib/mailer.js';
 import { cancelBooking, startRefund } from '../lib/cancellation.js';
@@ -15,6 +16,15 @@ router.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 300, standardHeaders: tr
 router.post('/login', rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, message: { message: 'Too many attempts. Try again later.' } }), login);
 router.use(requireAdmin);
 router.use('/content', adminContent);
+router.get('/booking-status', async (req, res, next) => { try { res.json(await getStatus()); } catch (e) { next(e); } });
+router.put('/booking-status', async (req, res, next) => {
+  try {
+    const closed = req.body?.closed === true; const message = String(req.body?.message || '').trim().slice(0, 300);
+    if (closed && !message) return res.status(400).json({ message: 'Enter a closure reason.' });
+    await Setting.updateOne({ _id: 'booking' }, { $set: { closed, message: closed ? message : '' } }, { upsert: true });
+    res.json({ closed, message: closed ? message : '' });
+  } catch (e) { next(e); }
+});
 
 const LIST_FIELDS = 'visitTime usedCount bookingId name phone email visitDate quantity amount status document.originalName document.reviewStatus document.reviewNote document.submittedAt payment.paymentId payment.paidAt ticket.billNo cancellation emails createdAt';
 
@@ -24,7 +34,7 @@ router.get('/bookings', async (req, res, next) => {
     if (status && Object.values(STATUS).includes(status)) filter.status = status;
     if (q) { const rx = new RegExp(String(q).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').slice(0, 40), 'i'); filter.$or = [{ bookingId: rx }, { name: rx }, { phone: rx }, { email: rx }, { 'ticket.billNo': rx }]; }
     const { view, visitDate, bookedOn } = req.query; const today = todayIST();
-    if (['today', 'upcoming', 'completed'].includes(view)) { filter.status = STATUS.PAID; filter.visitDate = view === 'today' ? today : view === 'upcoming' ? { $gt: today } : { $lt: today }; }
+    if (['today', 'tomorrow', 'upcoming', 'completed'].includes(view)) { filter.visitDate = view === 'today' ? today : view === 'tomorrow' ? new Date(Date.parse(today) + 86400000).toISOString().slice(0, 10) : view === 'upcoming' ? { $gt: today } : { $lt: today }; }
     if (/^\d{4}-\d{2}-\d{2}$/.test(visitDate || '')) filter.visitDate = visitDate;
     if (/^\d{4}-\d{2}-\d{2}$/.test(bookedOn || '')) { const s = new Date(`${bookedOn}T00:00:00+05:30`); if (!Number.isNaN(s.getTime())) filter.createdAt = { $gte: s, $lt: new Date(s.getTime() + 86400000) }; }
     const rows = await Booking.find(filter).select(LIST_FIELDS).sort({ createdAt: status === STATUS.PENDING_VERIFICATION ? 1 : -1 }).limit(200).lean();

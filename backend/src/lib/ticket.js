@@ -2,6 +2,7 @@ import PDFDocument from 'pdfkit';
 import QRCode from 'qrcode';
 import { config } from '../config.js';
 import { computeBreakdown, rupees } from './pricing.js';
+import { slotLabel } from './time.js';
 import { ticketCode } from './verify.js';
 import { billDateTime, displayDate } from './time.js';
 
@@ -31,7 +32,9 @@ export function receiptLines(t) {
   L.push(line(`Booking: ${t.bookingId}`));
   L.push(line(`Guest  : ${t.guest}`));
   L.push(line(`Visit Date: ${displayDate(t.visitDate)}`, { bold: true }));
-  if (t.visitTime) L.push(line(`Visit Time: ${t.visitTime} IST`, { bold: true }));
+  if (t.visitTime) L.push(line(`Slot: ${slotLabel(t.visitTime)}`, { bold: true }));
+  for (const rule of ['Reach the boarding point within your time slot. No refund for late or missed slots.', 'Online ticket gives no priority access. Rides follow on-site rules.', 'If closed or one-way due to weather, refund as per rules.'])
+    for (const part of rule.match(/.{1,34}(\s|$)/g)) L.push(line(part.trim()));
   L.push(dash());
   L.push(line(`${pad('Sl', 2)} ${pad(`Item${c.hsn ? '/HSN' : ''}`, 12)}${lpad('Qty', 3)}${lpad('Rate', 8)}${lpad('GST%', 5)}${lpad('Amount', 9)}`));
   L.push(dash());

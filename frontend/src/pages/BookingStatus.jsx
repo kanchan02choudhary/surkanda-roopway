@@ -1,3 +1,4 @@
+import { slotLabel } from '../lib/slots.js'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { FiCheckCircle, FiAlertTriangle, FiDownload, FiXCircle, FiCreditCard, FiUpload } from 'react-icons/fi'
@@ -163,7 +164,7 @@ export default function BookingStatus() {
         <div className="panel summary no-print">
           <h3>Booking summary</h3>
           <div className="row"><span>Guest</span><span>{b.name}</span></div>
-          <div className="row"><span>Visit date</span><span>{dmy(b.visitDate)}{b.visitTime ? `, ${b.visitTime} IST` : ''}</span></div>
+          <div className="row"><span>Visit date</span><span>{dmy(b.visitDate)}{b.visitTime ? `, ${slotLabel(b.visitTime)}` : ''}</span></div>
           <div className="row"><span>Tickets</span><span>{b.quantity}</span></div>
           <div className="row total"><span>Total</span><span>{rs(b.amount)}</span></div>
 

@@ -1,3 +1,4 @@
+import { slotLabel } from './time.js';
 import { Resend } from 'resend';
 import { config } from '../config.js';
 import Booking from '../models/Booking.js';
@@ -20,7 +21,7 @@ const shell = (title, body) => `<!doctype html><html><body style="margin:0;backg
 const btn = (href, label) => `<p style="margin:22px 0"><a href="${href}" style="background:#e0a21c;color:#031c21;text-decoration:none;font-weight:bold;padding:13px 26px;border-radius:999px;display:inline-block">${esc(label)}</a></p>`;
 const details = (b) => `<table style="border-collapse:collapse;font-size:14px;margin:14px 0"><tr><td style="padding:3px 16px 3px 0;color:#566669">Booking ID</td><td><b>${b.bookingId}</b></td></tr>
 <tr><td style="padding:3px 16px 3px 0;color:#566669">Guest</td><td>${esc(b.name)}</td></tr>
-<tr><td style="padding:3px 16px 3px 0;color:#566669">Visit date</td><td>${displayDate(b.visitDate)}${b.visitTime ? `, ${b.visitTime} IST` : ''}</td></tr>
+<tr><td style="padding:3px 16px 3px 0;color:#566669">Visit date</td><td>${displayDate(b.visitDate)}${b.visitTime ? `, ${slotLabel(b.visitTime)}` : ''}</td></tr>
 <tr><td style="padding:3px 16px 3px 0;color:#566669">Tickets</td><td>${b.quantity} × ${esc(config.pricing.itemName)}</td></tr>
 <tr><td style="padding:3px 16px 3px 0;color:#566669">Amount</td><td>₹${rupees(b.amount)}</td></tr></table>`;
 

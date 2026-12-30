@@ -21,10 +21,6 @@ export const displayDate = (iso) => { const [y, m, d] = iso.split('-'); return `
 // Start of the visit day (00:00 IST) as a UTC Date
 export const visitDayStart = (iso) => new Date(`${iso}T00:00:00+05:30`);
 
-// Entry slots between 10:00 and 17:00 IST
-export function slots(minutes) {
-  const f = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
-  const out = [];
-  for (let m = 600; m + minutes <= 1020; m += minutes) out.push(f(m));
-  return out;
-}
+// Six one-hour slots, 10 AM to 4 PM IST
+export const slots = () => ['10:00', '11:00', '12:00', '13:00', '14:00', '15:00'];
+export const slotLabel = (t) => { const h = Number(String(t).slice(0, 2)); const f = (x) => `${String(x % 12 || 12).padStart(2, '0')}:00 ${x < 12 ? 'AM' : 'PM'}`; return `${f(h)} – ${f(h + 1)}` };
