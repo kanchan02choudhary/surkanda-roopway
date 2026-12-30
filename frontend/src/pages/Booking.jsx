@@ -2,7 +2,7 @@ import { apiRequest as fetchApi } from '../lib/api.js'
 import { slotLabel } from '../lib/slots.js'
 import { useEffect, useMemo, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { FiCalendar, FiCheck, FiUsers, FiUpload } from 'react-icons/fi'
+import { FiCalendar, FiCheck, FiUsers } from 'react-icons/fi'
 import { PageHero, Reveal } from '../components/Common.jsx'
 import { SITE, IMG } from '../data.js'
 import { bookingApi } from '../lib/api.js'
@@ -20,7 +20,6 @@ export default function Booking() {
     check(); const t = setInterval(check, 30000); return () => clearInterval(t)
   }, [])
   const [f, setF] = useState({ name: '', phone: '', email: '', date: istToday(), qty: 1, time: '' })
-  const [file, setFile] = useState(null)
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
   const [lookup, setLookup] = useState({ id: '', email: '' })
@@ -42,13 +41,11 @@ export default function Booking() {
     if (!/^\S+@\S+\.\S+$/.test(f.email.trim())) return setErr('Please enter a valid email — all updates and your ticket come here.')
     if (f.date < istToday()) return setErr('Please choose today or a future date.')
     if (!f.time) return setErr('Please choose a time slot.')
-    if (!file) return setErr('Please upload a valid photo ID document.')
-    if (!['application/pdf', 'image/jpeg', 'image/png'].includes(file.type) || file.size > 5 * 1024 * 1024) return setErr('ID document must be PDF, JPG or PNG and up to 5 MB.')
     setBusy(true)
     try {
       const body = new FormData()
       body.append('name', f.name.trim()); body.append('phone', f.phone.trim()); body.append('email', f.email.trim())
-      body.append('visitDate', f.date); body.append('visitTime', f.time); body.append('agreed', String(agree)); body.append('quantity', f.qty); body.append('idDocument', file)
+      body.append('visitDate', f.date); body.append('visitTime', f.time); body.append('agreed', String(agree)); body.append('quantity', f.qty)
       const r = await bookingApi.create(body)
       nav(`/booking/${r.bookingId}?t=${r.accessToken}&new=1`, { state: { payment: r.payment } })
     } catch (error) { setErr(error.message); setBusy(false) }
@@ -68,7 +65,7 @@ export default function Booking() {
             <form className="panel" onSubmit={submit} noValidate>
               <h3><FiUsers /> Booking details</h3>
               <div className="steps-mini"><span className="on">1. Booking details</span><span>2. Payment</span><span>3. E-ticket</span></div>
-              <div className="note"><b>How it works:</b> submit your details and photo ID, then pay securely with Razorpay. Your e-ticket is emailed right after payment.</div>
+              <div className="note"><b>How it works:</b> submit your details, then pay securely with Razorpay. Your e-ticket is emailed right after payment.</div>
               {err && <div className="note" role="alert" style={{ background: '#fdecea', borderColor: '#d33', color: '#8a1f1f' }}>{err}</div>}
               <div className="field"><label htmlFor="n">Full name</label><input id="n" required value={f.name} onChange={set('name')} placeholder="As on your ID" /></div>
               <div className="two">
@@ -85,7 +82,6 @@ export default function Booking() {
               </div>
               <div className="note"><b>Important:</b> Passengers must reach the ropeway boarding point within their selected time slot. If a passenger arrives late or misses their selected time slot, the ticket will not be refunded. A new ticket will be required for another ride.</div>
               <div className="note">An online ticket does not grant priority access to the ropeway ride; rides will be conducted strictly in accordance with the rules established at the site for passenger convenience.</div>
-              <div className="field"><label htmlFor="idDocument"><FiUpload style={{ verticalAlign: '-2px' }} /> Photo ID document (PDF/JPG/PNG, max 5 MB)</label><input id="idDocument" type="file" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png" required onChange={(e) => setFile(e.target.files?.[0] || null)} /><small>Aadhaar / Driving licence / Passport / Voter ID. Used only for entry verification and deleted after your visit.</small></div>
               <label style={{ display: 'flex', gap: 8, margin: '12px 0' }}><input type="checkbox" required checked={agree} onChange={(e) => setAgree(e.target.checked)} style={{ width: 18 }} /> I have read and agree to the selected time slot and ticket booking rules.</label>
               {status.closed && <div className="note" role="alert"><b>Booking Closed:</b> {status.message}</div>}
               <button className="btn btn-primary" type="submit" disabled={busy || status.closed} style={{ width: '100%', justifyContent: 'center', opacity: busy ? .65 : 1 }}>{busy ? 'Submitting…' : 'Book & Pay'}</button>

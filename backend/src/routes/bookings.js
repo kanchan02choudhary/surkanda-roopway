@@ -100,11 +100,9 @@ router.post('/', createLimiter, requireOpen, upload.single('idDocument'), async 
     if (data.visitDate > addDaysISO(today, config.pricing.maxAdvanceDays)) return res.status(400).json({ message: `Bookings open only ${config.pricing.maxAdvanceDays} days in advance.` });
     const now = istParts();
     if (data.visitDate === today && data.visitTime <= `${now.hh}:${now.mm}`) return res.status(400).json({ message: 'That time slot has already started. Choose a later one.' });
-    if (!req.file) return res.status(400).json({ message: 'Please upload a valid ID document (PDF, JPG or PNG, max 5 MB).' });
-    if (!hasValidFileSignature(req.file)) return res.status(400).json({ message: 'The uploaded file is not a valid PDF, JPG or PNG.' });
 
     // Same details + same file = same submission (double click / resubmit).
-    const submissionKey = crypto.createHash('sha256').update(JSON.stringify([data.name, data.phone, data.email.toLowerCase(), data.visitDate, data.visitTime, data.quantity])).update(req.file.buffer).digest('hex');
+    const submissionKey = crypto.createHash('sha256').update(JSON.stringify([data.name, data.phone, data.email.toLowerCase(), data.visitDate, data.visitTime, data.quantity])).update(req.file?.buffer || '').digest('hex');
     const findDuplicate = () => Booking.findOne({ submissionKey }).select('+accessToken');
     const dup = await findDuplicate();
     if (dup) {
@@ -114,16 +112,16 @@ router.post('/', createLimiter, requireOpen, upload.single('idDocument'), async 
 
     const bookingId = newBookingId();
     const accessToken = crypto.randomBytes(24).toString('hex');
-    const doc = await IdDocument.create({ bookingId, originalName: req.file.originalname.slice(0, 120), mimeType: req.file.mimetype, size: req.file.size, data: req.file.buffer });
+    const doc = req.file && hasValidFileSignature(req.file) && await IdDocument.create({ bookingId, originalName: req.file.originalname.slice(0, 120), mimeType: req.file.mimetype, size: req.file.size, data: req.file.buffer });
     let booking;
     try {
       booking = await Booking.create({
         ...data, bookingId, accessToken, submissionKey, amount: config.pricing.pricePaise * data.quantity,
         status: STATUS.PAYMENT_PENDING,
-        document: { docId: doc._id, originalName: doc.originalName, mimeType: doc.mimeType, size: doc.size, submittedAt: new Date() },
+        ...(doc && { document: { docId: doc._id, originalName: doc.originalName, mimeType: doc.mimeType, size: doc.size, submittedAt: new Date() } }),
       });
     } catch (e) {
-      await IdDocument.deleteOne({ _id: doc._id });
+      if (doc) await IdDocument.deleteOne({ _id: doc._id });
       const winner = e.code === 11000 && await findDuplicate();
       if (!winner) throw e;
       return await respondCreated(res, winner, winner.accessToken, 200);
